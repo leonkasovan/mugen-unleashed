@@ -49,6 +49,7 @@ jobs:
           sh tools/test_cns_abi.sh
           sh tools/test_zss_lex.sh
           sh tools/test_zss_controller.sh
+          sh tools/test_shader_slots.sh
           sh tools/test_gl_errors.sh
           sh tools/test_model.sh
       # The Makefile's own STRIPPED rule -- the same strip `make install` copies

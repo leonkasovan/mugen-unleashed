@@ -291,7 +291,8 @@ static void test_state_headers(void)
         assert(!sd.ctrls && !sd.source && ini_reads == 0);
     }
     {
-        static const char *valid[] = { "[Statedef 0]", "[Statedef 2147483647]", "[Statedef -2147483648]" };
+        static const char *valid[] = { "[Statedef 0]", "[Statedef 2147483647]", "[Statedef -2147483648]",
+                                       "[Statedef 1704, Toriyama]", "[Statedef 3219, Landing, pose]" };
         for (i = 0; i < sizeof(valid)/sizeof(valid[0]); i++) {
             ini_reads = 0;
             /* The empty INI fixture then rejects the missing controller. */
@@ -1114,6 +1115,76 @@ static void test_zss_controller(void)
 #include "test_zss_functions.inc"
 #include "test_zss_playsnd.inc"
 #include "test_zss_palfx.inc"
+
+static void test_zss_shaderset(void)
+{
+    const char *source =
+        "ShaderSet{name:\"tint\";time:$x;param0:$y;param15:$x+1;tex1.spr:0,0;shadow:0}";
+    StateCtrl controller = {0};
+    ZssDiagnostic diagnostic;
+    ExprCompileCtx compile = {&owner, context_slot, 0};
+    ExprValue values[2] = {{0}, {0}};
+    char types[2] = {EXPR_INT, EXPR_FLOAT};
+    ExprEvalCtx frame = {values, types, 2};
+
+    values[0].i = 3;
+    values[1].f = 0.5f;
+    assert(Zss_CompileControllerCtx(source, strlen(source), &owner, &controller, &diagnostic, &compile));
+    assert(controller.type == SCTRL_SHADERSET);
+    const SpriteShaderParams *params = controller.params;
+    assert(strcmp(params->name, "tint") == 0);
+    assert(params->used == ((1u << 15) | 1u));
+    assert(params->texture_kind[0] == 1);
+    assert(Expr_EvalIntCtx(&player, &controller.arg[0], 0, &frame) == 3);
+    assert(Expr_EvalIntCtx(&player, &controller.arg[3], 0, &frame) == 0);
+    assert(Expr_EvalFloatCtx(&player, &params->params[0], &frame) == 0.5f);
+    assert(Expr_EvalFloatCtx(&player, &params->params[15], &frame) == 4.0f);
+    StateCtrl_Free(&controller);
+    zss_no_allocs();
+    puts("ok: ShaderSet uses ZSS frame locals and releases controller expressions");
+}
+
+static void test_shaderset_duration(void)
+{
+    const SpriteShaderState seed = {.asset = 1, .time = -1};
+    const SpriteShaderParams params = {0};
+    unsigned saved_frame = game.frames;
+    int recipient;
+
+    /* Exercise the application path, not just the afterimage snapshot helper.
+     * Both recipient update orders must leave the newly set time intact. */
+    for (int tick_before = 0; tick_before <= 1; ++tick_before) {
+        game.frames = 40;
+        SpriteShader_Inherit(&recipient, &seed);
+        if (tick_before) SpriteShader_Tick(&recipient);
+        SpriteShader_Apply(&recipient, &owner, &player, &params, NULL, 1, 0);
+        if (!tick_before) SpriteShader_Tick(&recipient);
+        assert(SpriteShader_Get(&recipient) != NULL);
+        assert(SpriteShader_Get(&recipient)->time == 1);
+        assert(SpriteShader_Get(&recipient)->elapsed == 1);
+
+        ++game.frames;
+        SpriteShader_Tick(&recipient);
+        assert(SpriteShader_Get(&recipient) == NULL);
+    }
+    /* A shader parameter update without shader.time does not renew the timer. */
+    {
+        SpriteShaderParams update = {.configured = 1, .used = 1};
+        Expr_SetInt(&update.duration, INT_MIN);
+        Expr_SetInt(&update.params[0], 2);
+        for (int i = 0; i < 3; ++i) Expr_SetInt(&update.passes[i], -1);
+        SpriteShader_Inherit(&recipient, &seed);
+        SpriteShader_Apply(&recipient, &owner, &player, &params, NULL, 1, 0);
+        ++game.frames;
+        SpriteShader_ApplyObject(&recipient, &player, &update, NULL);
+        assert(SpriteShader_Get(&recipient)->params[0] == 2.0f);
+        SpriteShader_Tick(&recipient);
+        assert(SpriteShader_Get(&recipient) == NULL);
+    }
+    game.frames = saved_frame;
+    zss_no_allocs();
+    puts("ok: ShaderSet duration survives its application frame but is not renewed by parameter-only object updates");
+}
 #include "test_zss_ai_map.inc"
 #include "test_zss_assertspecial.inc"
 #include "test_zss_nocrouch.inc"
@@ -1142,6 +1213,8 @@ int main(void)
     test_zss_function_limits();
     test_zss_playsnd();
     test_zss_palfx();
+    test_zss_shaderset();
+    test_shaderset_duration();
     test_zss_ai_map();
     test_zss_assertspecial();
     test_zss_nocrouch();

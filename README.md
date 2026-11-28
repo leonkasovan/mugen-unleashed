@@ -35,6 +35,7 @@ unchanged by the SDL2-only transition.
   controllers, and a complete move example for M.U.G.E.N-compatible characters.
 - [ZSS scripting](docs/ZSS_SCRIPTING.md): structured states, functions, numeric
   maps, and the subset of Ikemen GO features this engine supports.
+- [ShaderSet](docs/SHADERSET.md): per-sprite shaders for characters and stages.
 
 ## Validation and migration record
 

@@ -36,6 +36,8 @@ void VitaGl_DrawQuad(const VitaGlVertexInterface *vertex, const float *v, int sp
 #define GL_FRAMEBUFFER GL_FRAMEBUFFER_EXT
 #define GL_FRAMEBUFFER_BINDING GL_FRAMEBUFFER_BINDING_EXT
 #define GL_RENDERBUFFER GL_RENDERBUFFER_EXT
+#define GL_RENDERBUFFER_DEPTH_SIZE GL_RENDERBUFFER_DEPTH_SIZE_EXT
+#define glGetRenderbufferParameteriv glGetRenderbufferParameterivEXT
 #define GL_COLOR_ATTACHMENT0 GL_COLOR_ATTACHMENT0_EXT
 #define GL_DEPTH_ATTACHMENT GL_DEPTH_ATTACHMENT_EXT
 #define GL_FRAMEBUFFER_COMPLETE GL_FRAMEBUFFER_COMPLETE_EXT
@@ -71,7 +73,6 @@ int GpuTime_Init(void) { return 0; }
 void GpuTime_Reset(void) {}
 void GpuTime_BeginPresent(void) {}
 void GpuTime_EndPresent(void) {}
-Uint64 SDLCALL SDL_GetPerformanceCounter(void) { return 0; }
 #else
 int Test_LoadGL(void);
 #define gladLoadGL Test_LoadGL
@@ -96,6 +97,22 @@ void Test_DrawGL(SpriteSet *set,int s,const DrawParams *dp);
 #undef MUGEN_VITA_GL /* gfx.c's System scaler is outside the shader test. */
 #endif
 #include "../src/gfx.c"
+
+/* The cache test drives the real renderer and mock compiler. Source assembly
+ * and auxiliary texture uploads are independent of program selection. */
+struct SpriteShaderAsset { unsigned id; };
+static const SpriteShaderAsset *mock_effect;
+const SpriteShaderState *g_spriteShaderDraw;
+const SpriteShaderAsset *SpriteShader_DrawAsset(void) { return mock_effect; }
+unsigned SpriteShader_ProgramId(const SpriteShaderAsset *asset) { return asset->id; }
+const char *SpriteShader_AssetPath(const SpriteShaderAsset *asset) { return "mock effect"; }
+char *SpriteShader_Fragment(const char *base, const SpriteShaderAsset *asset, const char *coord)
+{
+    return strdup(base);
+}
+float SpriteShader_Aspect(void) { return 1.0f; }
+void SpriteShader_BindResources(const int textures[2], int grab) {}
+void SpriteShader_FreeTextures(void) {}
 
 /* This mock covers runtime packing and GL failure boundaries. Native archive
  * loading and page textures are exercised by the SFF3 integration probe. */
@@ -191,6 +208,13 @@ static GLenum APIENTRY fbo_status(GLenum t)
 { return fail_fbo ? GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT_EXT : GL_FRAMEBUFFER_COMPLETE_EXT; }
 static void APIENTRY depth_store(GLenum t, GLenum f, GLsizei w, GLsizei h)
 { if (fail_depth) mock_gl_error = GL_OUT_OF_MEMORY; }
+#ifdef TEST_GLES
+static void APIENTRY depth_query(GLenum target, GLenum pname, GLint *value)
+{
+    assert(target == GL_RENDERBUFFER && pname == GL_RENDERBUFFER_DEPTH_SIZE);
+    *value = 24;
+}
+#endif
 static void APIENTRY read_pixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, void *p)
 {
     size_t i;
@@ -248,6 +272,7 @@ static void APIENTRY del_program(GLuint p) { deleted_programs++; }
 static GLint APIENTRY uniform_location(GLuint p, const GLchar *name)
 {
 #ifdef TEST_VITA
+    if (!strcmp(name, "bgl_RenderedTexture")) return -1;
     if (!strcmp(name, "aPosition")) { vertex_lookups++; return missing_vertex_attribute ? -1 : 2; }
     if (!strcmp(name, "aTexCoord")) { vertex_lookups++; return 5; }
     if (!strcmp(name, "uMvp")) { vertex_lookups++; return 9; }
@@ -299,6 +324,9 @@ static void install(void)
     SET(FramebufferTexture2DEXT,attach_tex); SET(FramebufferRenderbufferEXT,attach_depth);
     SET(CheckFramebufferStatusEXT,fbo_status); SET(GenRenderbuffersEXT,gen); SET(DeleteRenderbuffersEXT,del_depth);
     SET(BindRenderbufferEXT,bind_tex); SET(RenderbufferStorageEXT,depth_store); SET(ReadPixels,read_pixels);
+#ifdef TEST_GLES
+    SET(GetRenderbufferParameterivEXT,depth_query);
+#endif
     SET(CreateShader,create_shader); SET(CreateProgram,create_program); SET(ShaderSource,source); SET(CompileShader,compile);
     SET(GetShaderiv,shader_iv); SET(GetProgramiv,program_iv); SET(IsShader,is_shader);
     SET(GetShaderInfoLog,shader_log); SET(GetProgramInfoLog,shader_log); SET(AttachShader,attach_shader);
@@ -915,6 +943,51 @@ static void test_stream_reservation(void)
  * exercises the production program/uniform/sampler caches, texture uploads,
  * shader reloads, failure handling and eviction. */
 
+#ifdef TEST_GLES
+#define SELECT_EFFECT(indexed) Gles_SelectEffect(indexed)
+#define FREE_EFFECTS() gles_free_programs()
+#else
+#define SELECT_EFFECT(indexed) Glr_SelectEffect(0, indexed, mock_effect)
+#define FREE_EFFECTS() Gl_FreeShaders()
+#endif
+
+static void test_effect_cache(void)
+{
+    const SpriteShaderState state = {.asset = 1};
+    const SpriteShaderAsset good[] = {{1}, {2}};
+    const SpriteShaderAsset broken = {3};
+    int calls;
+
+    g_spriteShaderDraw = &state;
+    for (int first = 0; first <= 1; ++first) {
+        mock_effect = &good[first];
+        calls = compile_calls;
+        assert(SELECT_EFFECT(first) != NULL);
+        unsigned program = SELECT_EFFECT(first)->program.program;
+        assert(SELECT_EFFECT(!first) != NULL);
+        assert(SELECT_EFFECT(!first)->program.program != program);
+        assert(SELECT_EFFECT(first)->program.program == program);
+        assert(compile_calls == calls + 4);
+    }
+
+    mock_effect = &broken;
+    link_ok = 0;
+    calls = compile_calls;
+    assert(SELECT_EFFECT(1) == NULL);
+    assert(compile_calls > calls);
+    calls = compile_calls;
+    assert(SELECT_EFFECT(1) == NULL && compile_calls == calls);
+    link_ok = 1;
+    assert(SELECT_EFFECT(1) == NULL && compile_calls == calls);
+    assert(SELECT_EFFECT(0) != NULL); /* Other family is not poisoned. */
+    FREE_EFFECTS();
+    assert(SELECT_EFFECT(1) != NULL); /* Clearing the cache allows retry. */
+    FREE_EFFECTS();
+    g_spriteShaderDraw = NULL;
+    mock_effect = NULL;
+    puts("ok: ShaderSet caches each sprite family and reuses compile failures");
+}
+
 int main(void)
 {
 #ifdef TEST_EXPECT_BITS
@@ -932,6 +1005,7 @@ int main(void)
 #ifdef TEST_VITA
     test_vita_render_cache();
 #endif
+    test_effect_cache();
     puts("ok: GL error regression tests passed");
     return 0;
 }
