@@ -4,7 +4,7 @@
 
 Reduce GPU submissions on the ArkOS RG351MP without changing visible pixels or
 M.U.G.E.N draw order. The older atlas and instancing experiments in
-[`docs/BUILD-LINUX.md`](../../docs/BUILD-LINUX.md) are historical measurements:
+the former Linux guide (`git show d11d12f:docs/BUILD-LINUX.md`) are historical measurements:
 the atlas sampled scaled sprites differently, and instancing lowered draw calls
 without a repeatable frame-rate gain. The current SFF v3 path samples indexed
 sprites in sprite-local coordinates and uses seven sprite/palette texture pairs
@@ -221,7 +221,7 @@ device configuration as the texture-pair sweep.
 The engine enables the reciprocal path only when both installed indexed
 shaders declare support. Older or mixed installations keep the existing
 texture size convention and the Mali-G31 two-pair stage guard. The RGBA
-stage guard is unchanged. See [Building and testing ARM64](BUILDING.md)
+stage guard is unchanged. See [Building and testing ARM64](../../docs/BUILDING.md#arm64-device-testing)
 for the device workflow.
 
 With the integrated engine and shader files, both final runs rendered

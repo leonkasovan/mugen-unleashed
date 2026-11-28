@@ -220,7 +220,7 @@ sha256 16bbbf25b83b770f92ab478e330ea9eca0351c1f5792037ba958f02bece65049
 `ARM64_SYSROOT_URL` and `ARM64_SYSROOT_SHA256` override both, for a fork or a
 re-published asset. The tree holds SDL2, SDL2_mixer, SDL2_ttf, zlib, libpng16 and
 FreeType as shared objects, their headers, hand-written `.pc` files and the
-link-time closure in `usr/lib/rpath/` — see `docs/BUILD-LINUX.md` for what is in
+link-time closure in `usr/lib/rpath/` — see the [build guide](../../docs/BUILDING.md#linux-arm64-cross-build) for what is in
 it and why. It was assembled once from an aarch64 Ubuntu 22.04 root and is the
 same for every host; nothing in this repository regenerates it, because that
 needs an aarch64 root filesystem most checkouts do not have.
@@ -231,7 +231,7 @@ half-extracted zip leaves the working tree in place. Every `.pc` `prefix=` is
 rewritten to `${pcfiledir}/../..` on install, so the tree works from any path.
 
 To rebuild and republish the tree (new library versions, another distro root),
-see "Updating the tree" in `docs/BUILD-LINUX.md` — the generator lives in git
+see "Updating the tree" in `git show d11d12f:docs/BUILD-LINUX.md` — the generator lives in git
 history, not in the tree.
 
 ## Limitations
@@ -299,7 +299,7 @@ port/arm64/
 The `Makefile` itself knows nothing about Arm or Windows: `CROSS_COMPILE=` and
 `XSYSROOT=` are generic, so another platform port can reuse them with a
 different prefix and tree. What the cross build changes in the Makefile, and
-why, is in `docs/BUILD-LINUX.md` ("What the Makefile does differently").
+why, is in the [build guide](../../docs/BUILDING.md#linux-arm64-cross-build).
 
 ### Recovery and replacement safeguards
 

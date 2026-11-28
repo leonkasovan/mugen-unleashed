@@ -79,7 +79,7 @@ port/           android/, psvita/ and arm64/ — the platform ports, each with a
                 cmd.exe build.bat as its only entry point (the MSYS2 build.sh
                 scripts were removed; the plan documents below still name them
                 as a record of what was done, not as instructions)
-docs/           ANALYSIS.md, SDL2_ONLY_PLAN.md, BUILD-MINGW.md, BUILD-LINUX.md, LUA.md
+docs/           ANALYSIS.md, SDL2_ONLY_PLAN.md, BUILDING.md, LUA.md
 install/        a real M.U.G.E.N 1.1b1 installation (untracked, for testing;
                 tools/fetch_game_data.sh fetches it when absent)
 build/          all build output (git-ignored) — layout below
@@ -189,7 +189,7 @@ platform CMake. See `docs/SDL2_ONLY_PLAN.md` for the implementation record.
 ### Linux (same Makefile, auto-detected)
 
 The `Makefile` also builds Linux targets, chosen from `uname` + the compiler's
-triple. See `docs/BUILD-LINUX.md` for the dependency list.
+triple. See `docs/BUILDING.md` for the dependency list.
 
 ```sh
 ./build.sh            # check, fetch game data if absent, build, install
@@ -211,7 +211,7 @@ programs from `src/shaders/gles/` into the binary (no `data/gles/` files).
 `linux-x64` and the Windows
 targets keep desktop GL — they are the reference builds. `make MUGEN_GLES=0`
 (or `=1`) overrides the default. See `PROBLEMS.md` (P1) and
-`docs/BUILD-LINUX.md`.
+`docs/BUILDING.md`.
 
 ### Cross-compiling a Linux target
 
@@ -236,9 +236,10 @@ DEVICE_PASS=ark port\arm64\build.bat --upload   # ... and copy to the device
 use on Windows if MSYS2/Git Bash is not wanted: it uses a devkit (`w64devkit`,
 else `x86devkit`) only for `make`, `sh`, `sed`, `grep`, `strings`, `md5sum`, and
 passes that busybox `sh` to make as `SHELL=` so the Makefile's POSIX recipes run
-without any MSYS layer. Downloads are `curl.exe`'s, checksums are PowerShell
-`Get-FileHash`'s, and archives are unpacked by System32's bsdtar (`.zip` and
-`.tar.xz` both). It takes the same flags; `--upload` needs `ssh` with a key or an
+without any MSYS layer. Downloads go through `tools\download.ps1` (BITS, then
+`curl.exe`, then `Invoke-WebRequest`), checksums are PowerShell `Get-FileHash`'s,
+and archives are unpacked by System32's bsdtar (`.zip` and `.tar.xz` both). It
+takes the same flags; `--upload` needs `ssh` with a key or an
 interactive password (Windows has no `sshpass`).
 
 `--upload` sends the binary to `ark@192.168.7.2:~/mugen/mugen-linux-arm64`,
@@ -272,7 +273,7 @@ a republished asset. Assembling it needs an aarch64 Ubuntu root filesystem and
 produces the same tree every time, so it is published once and consumed as data;
 the generator that used to do it locally is no longer in the tree. The toolchain
 directory is written to by `--setup` alone, and nowhere else — see
-`docs/BUILD-LINUX.md` ("The dependency tree") for what it holds and why.
+`docs/BUILDING.md` ("Linux ARM64 cross-build") for what it holds and why.
 
 **Build switches on `port\arm64\build.bat`.** `--debug` builds `-O0 -g3` with the
 diagnostics of "Testing" above into a *separate* tree (the config stamp does not
@@ -315,8 +316,7 @@ uses (`select=12, start=13`). Read a pad's numbering with `EVIOCGBIT(EV_KEY)`
 on its `/dev/input/eventN`, not from the `BTN_*` names: the vendor driver
 reports SELECT/START on the codes the kernel calls `THUMBL`/`THUMBR`.
 
-Three things neither script can fix, all in `docs/BUILD-LINUX.md` (which also
-has a troubleshooting table for the errors a first attempt produces):
+Three things neither script can fix, all in `docs/BUILDING.md` ("Linux ARM64 cross-build"):
 
 - the toolchain's glibc must be no newer than the device's (see above);
 - a `--sysroot` merge into the toolchain does not link against a distribution
@@ -326,8 +326,10 @@ has a troubleshooting table for the errors a first attempt produces):
 ### GNU Make + MinGW (Windows, fully static)
 
 `build.bat` in the repository root is the supported entry point on Windows and
-needs no MSYS2: it uses a devkit's `make`/`sh`/`sed` plus Windows' own curl,
-PowerShell and bsdtar, and hands make the kit's busybox `sh` as `SHELL=`.
+needs no MSYS2: it uses a devkit's `make`/`sh`/`sed` plus PowerShell and Windows'
+own tar/bsdtar, and hands make the kit's busybox `sh` as `SHELL=`. Downloads go
+through `tools\download.ps1` (BITS, then `curl.exe`, then `Invoke-WebRequest`),
+so no `curl` or `wget` has to be installed.
 
 ```bat
 build.bat /build32                      :: win32 reference build, cmd.exe
@@ -376,7 +378,7 @@ BUILD=build/mingw-debug` for an unoptimised build. `DEBUG` is read one way
 everywhere: `1` is a debug build, `0` and an empty value are not, and any other
 spelling (`yes`, `true`, `2`) is treated as `0` while still being recorded in the
 stamp, so changing it recompiles rather than silently reusing objects. Details:
-`docs/BUILD-MINGW.md`.
+`docs/BUILDING.md`.
 
 Do not assume the shell's default `gcc` is the 32-bit one: this environment has
 both `w64devkit` (x86_64) and `x86devkit` (i686) on `PATH`, and the x64 kit
@@ -406,7 +408,7 @@ at it (in Windows `C:/...` spelling, since `sh` does not convert POSIX paths for
 a native `pkg-config.exe`). So the whole Windows build is `PATH=/c/w64devkit/bin:$PATH
 make`; `WINSYSROOT=<dir>` picks another tree and `WINSYSROOT=` disables the
 automatic one. `make check-toolchain` prints which tree it resolved. See
-`docs/BUILD-MINGW.md`.
+`docs/BUILDING.md`.
 
 Both kits ship their own `pkg-config`, and MSYS `sh` does not convert POSIX
 paths for a native executable, so `PKG_CONFIG_PATH=/c/...` in a make variable
@@ -416,7 +418,7 @@ the dependency tree is what supplies them, published as
 `win32-sysroot.zip`/`win64-sysroot.zip` (same shape as `arm64-sysroot.zip`)
 and unpacked by `build.bat`. The packer that produced those assets,
 `tools/make_win_sysroot.sh`, went with the MSYS2 entry points. Both traps:
-`docs/BUILD-MINGW64.md`.
+`docs/BUILDING.md`.
 
 ### PS Vita (VitaSDK)
 
@@ -682,62 +684,14 @@ groups in place, which is why extraction never overwrites an existing
 
 There are two kinds of check, and they answer different questions.
 
-**0. Does the game data resolve at all? — `make validate`**
+**0. Check game data with the standalone asset tools**
 
-`tools/validate.c` checks that a pack's asset paths resolve on **this**
-filesystem, which is not the same question Windows answers: Windows compares
-filenames case-insensitively, Linux does not. A pack built on Windows routinely
-carries `chars\KFM\KFM.def` or `states\constants.cns`; `\` is accepted as a
-separator on every target now (`Compat_Fopen`, `src/file.c`, converts it on the
-non-Windows builds), so those open, but a name whose case differs from the file
-on disk still fails on a handheld with nothing but
-`Error reading character file` to show for it.
-
-```sh
-make validate                                       # -> build/<build>/validate
-make validate-run VALIDATE_DIR=install               # run it over a tree
-./build/mingw-sdl2/validate --fix                    # cd into the game first
-```
-
-Default is report-only (exit 0 clean, 1 problems, 2 usage). `--fix` rewrites the
-offending values in place, keeping a `.bak`, and preserves each file's comments,
-spacing and CRLF/LF ending. It is host-native but cross-compiles with the same
-`CROSS_COMPILE` the engine uses, so the device can check its own media.
-
-This replaced an earlier `res/validate.lua`: the engine has no way to run a
-script (only `data/init.lua` is loaded, and the console's `lexec` takes one
-line), and its Lua build has no `io.popen`. A C tool needs no Lua, no engine and
-no display, and runs on a build box.
-
-**0b. Inspecting SFF archives with `make sffcli`**
-
-Native atlas conversion, sibling lookup, and the SFF 3.00 wire format are
-specified in [docs/SFF3.md](docs/SFF3.md).
-
-`tools/sffcli.c` is a standalone C11 program for Windows and Linux. It follows
-the engine's `Sff_Load` behavior for SFF 1.01, 2.00 and 2.01. It builds without
-engine headers, SDL, or image libraries. `make sffcli` writes
-`build/<target>/sffcli[.exe]`. You can also compile it directly with
-`cc -std=c11 -O2 tools/sffcli.c -o build/tmp/sffcli` after creating
-`build/tmp/` (use `sffcli.exe` on Windows).
-
-```sh
-make sffcli
-mkdir -p build/tmp
-cp install/chars/kfm/kfm.sff build/tmp/kfm.sff
-./build/mingw-sdl2/sffcli
-./build/mingw-sdl2/sffcli build/tmp/kfm.sff
-./build/mingw-sdl2/sffcli --export build/tmp/kfm.sff
-./build/mingw-sdl2/sffcli --optimize build/tmp/kfm.sff
-./build/mingw-sdl2/sffcli --atlas build/tmp/kfm.sff     # writes atlas.kfm.sff
-```
-
-Export creates `build/tmp/kfm/` and writes one RGBA PNG per sprite. Optimize
-creates `build/tmp/opt.kfm.sff` as SFF 2.01. It tries RLE8 on indexed images,
-chooses the smallest payload, and links identical palettes while keeping their
-IDs and slots. Both commands require a new destination. Converting an SFF 1.01
-character carries over its embedded palettes. External ACT palettes and
-character definitions are handled separately.
+Use `make validate-run VALIDATE_DIR=install` to report asset-path problems.
+Run on the target's filesystem to catch case mismatches that a case-insensitive
+Windows volume accepts. Use the engine's `CROSS_COMPILE` to build `validate`
+for the device and run it there. Use `make sffcli` to build the SFF inspector,
+exporter and repacker. See [docs/ASSET_TOOLS.md](docs/ASSET_TOOLS.md) for usage
+and [docs/SFFv3.md](docs/SFFv3.md) for atlas conversion and the wire format.
 
 **1. Differential tests — does the port match the original?**
 
@@ -752,7 +706,7 @@ CMakeLists compiles `src/` except the Windows entry point, the desktop GL
 renderer and the desktop SDL2 video backend, plus Lua/libpng/libresample/
 minizip and the Android platform files other than `android_main.c`, and runs
 `test_native_sdl2` under ctest. It uses Linux with native
-SDL2/SDL2_mixer/SDL2_ttf (commands in `docs/BUILD-ANDROID.md`). The Vita port
+SDL2/SDL2_mixer/SDL2_ttf (commands in `docs/BUILDING.md`). The Vita port
 has `port/psvita/validation/`.
 Those cover pieces the desktop build cannot reach.
 
@@ -859,7 +813,7 @@ count must leave the selected group and its cursor where they were — the
 `[StageInfo]` `autoturn` read depended on it and failed silently).
 
 **Measure before optimising, and check the driver's own numbers.** The renderer
-work in `docs/BUILD-LINUX.md` ("Where the 2D frame goes now") is the record: three
+work in the historical Linux guide (`git show d11d12f:docs/BUILD-LINUX.md`, "Where the 2D frame goes now") is the record: three
 plausible optimisations (buffer orphaning, blend/texture state caching, a
 dedicated VAO) changed nothing measurable, one real cost (a sprite re-uploaded
 per draw) was worth 3.5 -> 58 fps on one screen, and two larger ones (a sprite
@@ -907,6 +861,17 @@ give:
 
 No Lua appears in the top entries: this is the engine's own cost model, not a
 pack's scripts. Optimising any of it is a fidelity decision, not a free win.
+
+The table is therefore **suspended while a match runs** (`Memprof_Suspend` in
+`src/gameflow.c` `Match_Run`, resumed when `Screen_Run` returns). Its only
+consumers — the once-a-second `mem:` line and `Memprof_Tick`/`Dump`, the latter
+already gated on `MUGEN_MEMPROF=1` — run at a match boundary, so load, between-
+match and teardown accounting is unchanged while gameplay stops taking a spin
+lock and a chain walk per allocation. Because blocks allocated meanwhile are not
+in the table, `heap_live`/`lua_live` are not a live total then: `Memprof_Stats`
+zeroes them and the `mem:` line ends in `tracking=suspended` rather than print a
+number that is quietly wrong. `tools/compare_logs.py` ignores `mem:` lines for
+the same reason it ignores seeds — they are instrumentation, not behaviour.
 
 **`Explods_Count` (0x00411790) was the one case where a change costs nothing in
 behaviour.** It scanned all `ExplodMax` slots per `numexplod` poll; it now stops

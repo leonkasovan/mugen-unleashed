@@ -23,7 +23,7 @@
  *
  * Off by default; MUGEN_PROF=1 enables it and MUGEN_PROF_OUT names the dump
  * (default "mugen.prof"). tools/prof_symbolize.py turns that dump into a
- * self/inclusive ranking. See docs/BUILD-LINUX.md.
+ * self/inclusive ranking. See docs/BUILDING.md (ARM64 device testing).
  */
 
 /* Arms the timer when MUGEN_PROF=1. Safe to call twice; a no-op otherwise. */

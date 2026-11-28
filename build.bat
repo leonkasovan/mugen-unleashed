@@ -355,7 +355,7 @@ echo build\sysroots\win32-sysroot, where the Makefile finds them by itself.
 echo.
 echo The kits come from github.com/skeeto/w64devkit, the dependency trees from
 echo this project's toolchains-v1.0 release. Both are checked against a pinned
-echo SHA-256. See docs/BUILD-MINGW.md.
+echo SHA-256. See docs/BUILDING.md.
 exit /b 0
 
 :failed
@@ -399,6 +399,12 @@ set "PATH=%~1\bin;%ORIGINAL_PATH%"
 exit /b 0
 
 rem :fetch <url> <dest> <sha256> <label>
+rem The transfer itself is tools\download.ps1's: BITS first, then curl.exe,
+rem then Invoke-WebRequest, with progress, retries and the partial-file move
+rem in one place shared with the ports. Windows itself is what it needs -- no
+rem curl.exe or wget -- so a host with neither still installs and builds.
+rem The SHA-256 is still checked here, after whichever provider ran, so a
+rem truncated or replaced download is refused rather than installed.
 :fetch
 set "F_URL=%~1"
 set "F_DEST=%~2"
@@ -414,17 +420,14 @@ if exist "%F_DEST%" (
     del /q "%F_DEST%" >nul 2>&1
 )
 echo   downloading %F_LABEL%
-where curl.exe >nul 2>&1
-if errorlevel 1 goto :fetch_ps
-curl.exe --fail --location --silent --show-error --proto "=https" --retry 2 --connect-timeout 20 --max-time 3600 -o "%F_DEST%.part" "%F_URL%"
+rem -Quiet: the script prints each provider's progress, which would arrive
+rem interleaved with this file's own "downloading ..." line. It is called
+rem from a plain block (not a deferred !VAR! one), so URL and destination are
+rem expanded once, and only in the argument position.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\tools\download.ps1" -Url "%F_URL%" -Destination "%F_DEST%" -Quiet
 if errorlevel 1 goto :fetch_failed
-goto :fetch_check
-:fetch_ps
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri '%F_URL%' -OutFile '%F_DEST%.part'"
-if errorlevel 1 goto :fetch_failed
-:fetch_check
-move /y "%F_DEST%.part" "%F_DEST%" >nul
 call :sha256 "%F_DEST%"
+if not defined HASH goto :fetch_failed
 if /i "!HASH!"=="%F_WANT%" (
     echo   sha256 verified
     exit /b 0
@@ -436,6 +439,7 @@ del /q "%F_DEST%" >nul 2>&1
 exit /b 1
 :fetch_failed
 if exist "%F_DEST%.part" del /q "%F_DEST%.part" >nul 2>&1
+if exist "%F_DEST%" del /q "%F_DEST%" >nul 2>&1
 echo   ERROR: download failed: %F_URL%
 exit /b 1
 

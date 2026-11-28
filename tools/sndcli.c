@@ -10,6 +10,8 @@
 #include <string.h>
 #include <sndfile.h>
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <libgen.h>
 #ifdef _WIN32
@@ -211,6 +213,36 @@ typedef struct {
     int verbose;
 } Options;
 
+/* Create a new bank without replacing any existing destination. */
+static FILE* create_output(const char* path) {
+    int fd;
+    FILE* out;
+#ifdef _WIN32
+    /* The legacy Windows CRT does not support fopen's "x" mode. */
+    fd = _open(path, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+    fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
+#endif
+    if (fd < 0) return NULL;
+
+#ifdef _WIN32
+    out = _fdopen(fd, "wb");
+#else
+    out = fdopen(fd, "wb");
+#endif
+    if (out == NULL) {
+        int error = errno;
+#ifdef _WIN32
+        _close(fd);
+#else
+        close(fd);
+#endif
+        remove(path);
+        errno = error;
+    }
+    return out;
+}
+
 // Process a single SND file
 int process_snd_file(const char* input_path, Options opts) {
     // Generate output filename: z.<basename> in the same directory as input
@@ -280,28 +312,16 @@ int process_snd_file(const char* input_path, Options opts) {
         }
         nextOffset = sub.oNext;
     }
-    if (fclose(in) != 0) return 0;
 
-    /* Refuse an existing destination and recheck identity before truncation. */
-    if (stat(output_path, &input_stat) == 0) {
-        fprintf(stderr, "Output already exists: %s\n", output_path);
-        return 0;
-    }
-    in = fopen(input_path, "rb");
-    FILE* out = fopen(output_path, "wbx");
-    if (!in || !out) {
-        perror("File error");
-        if (in) fclose(in);
-        if (out) fclose(out);
-        return 0;
-    }
-    stat_struct reopened_stat, output_stat;
-    if (fstat(fileno(in), &reopened_stat) != 0 || fstat(fileno(out), &output_stat) != 0 ||
-        (reopened_stat.st_dev == output_stat.st_dev && reopened_stat.st_ino == output_stat.st_ino)) {
-        fprintf(stderr, "Input and output must be different files\n");
+    /* Keep reading the file we validated. Exclusive creation also refuses
+     * a destination that already aliases the input, without using CRT inodes. */
+    FILE* out = create_output(output_path);
+    if (out == NULL) {
+        if (errno == EEXIST)
+            fprintf(stderr, "Output already exists: %s\n", output_path);
+        else
+            perror(output_path);
         fclose(in);
-        fclose(out);
-        remove(output_path);
         return 0;
     }
     fwrite(&hdr, sizeof(hdr), 1, out);

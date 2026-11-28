@@ -18,7 +18,7 @@
 # needs a variable; see "platform detection" below.
 #
 # The same Makefile also builds a Linux target, chosen from uname and the
-# compiler's triple (docs/BUILD-LINUX.md). There the distro's shared SDL is
+# compiler's triple (docs/BUILDING.md). There the distro's shared SDL is
 # linked instead of the kit's static archives, so the executable is
 # mugen-<target> and both checks below follow the platform being built.
 #
@@ -37,6 +37,7 @@
 #   make validate     build tools/validate, the asset-path checker (see below);
 #                     it has its own section with the cross-compile line
 #   make sffcli       build the standalone SFF inspector, PNG exporter and optimizer
+#   make sndcli       build the standalone SND converter (requires libsndfile)
 #
 # The window icon comes from res/icons/*.ico (see "the window icon" below).
 #
@@ -52,9 +53,9 @@
 #                                         cross-compile the Linux target with a
 #                                         foreign toolchain + dependency tree;
 #                                         port\arm64\build.bat wraps this
-#                                         (docs/BUILD-LINUX.md, "Cross-compiling")
+#                                         (docs/BUILDING.md, "Linux ARM64 cross-build")
 #
-# See docs/BUILD-MINGW.md for what the dependencies are and where they come from.
+# See docs/BUILDING.md for what the dependencies are and where they come from.
 
 # ---------------------------------------------------------------- configuration
 
@@ -92,7 +93,7 @@ PKG_CONFIG ?= pkg-config
 #          XSYSROOT=build/sysroots/arm64-sysroot MUGEN_TARGET=linux-arm64
 #
 # Full recipe, and what a first attempt gets wrong and why:
-# docs/BUILD-LINUX.md, "Cross-building arm64 from Windows".
+# docs/BUILDING.md, "Linux ARM64 cross-build".
 #
 # Everything the cross build changes, and why:
 #
@@ -126,7 +127,7 @@ ifneq ($(strip $(CROSS_COMPILE)),)
   ifeq ($(strip $(XSYSROOT)),)
     $(error CROSS_COMPILE=$(CROSS_COMPILE) needs XSYSROOT=<dir>, the tree holding the target's \
             SDL2/zlib/libpng headers, libraries and .pc files; \
-            use the platform port (port\arm64\build.bat) -- see docs/BUILD-LINUX.md)
+            use the platform port (port\arm64\build.bat) -- see docs/BUILDING.md)
   endif
   ifneq ($(strip $(XSYSROOT)),)
     MUGEN_CROSS_SYSROOT := $(abspath $(XSYSROOT))
@@ -296,7 +297,7 @@ endif
 # win64 is experimental and never the reference build. It links a 64-bit
 # static dependency kit (SDL2, zlib, libpng16) with winpthreads instead of
 # pthreadVC2, and the engine has 64-bit-specific fixes in the BGM thread (native
-# pthread storage, pointer packing). See docs/BUILD-MINGW64.md.
+# pthread storage, pointer packing). See docs/BUILDING.md.
 # A debug build gets its own default tree: $(MUGEN_DEBUG_SUFFIX) is appended to
 # the directory name as well as to the executable, so `make DEBUG=1` never
 # shares objects with a release build in the same directory -- which is the
@@ -896,7 +897,7 @@ endif
 # --------------------------------------------------------------------- rules
 
 .PHONY: all clean distclean check-toolchain check-libs check-pkgconfig help install perf \
-        validate validate-run sffcli check-memprof-buckets check-explods-count
+        validate validate-run sffcli sndcli check-memprof-buckets check-explods-count
 .DELETE_ON_ERROR:
 
 # check-pkgconfig runs first so a missing .pc file is reported as such instead
@@ -1253,6 +1254,18 @@ $(SFFCLI_BIN): tools/sffcli.c third_party/lz4/lz4.c Makefile
 sffcli: $(SFFCLI_BIN)
 .PHONY: sffcli
 
+# --- Standalone SND conversion (optional libsndfile development files) -------
+SNDCLI_BIN := $(BUILD)/sndcli$(if $(filter win32,$(MUGEN_FAMILY)),.exe)
+SNDCLI_CFLAGS ?=
+SNDCLI_LIBS ?= -lsndfile
+
+$(SNDCLI_BIN): tools/sndcli.c Makefile
+	@echo "  CC      $@"
+	$(Q)mkdir -p "$(dir $@)"
+	$(Q)$(CC) $(ARCHFLAGS) -std=gnu11 $(OPT) -Wall -Wextra $(SNDCLI_CFLAGS) -o "$@" $< $(SNDCLI_LIBS)
+
+sndcli: $(SNDCLI_BIN)
+
 # Production-loader probe used by tools/test_sff3.py (standalone CLI stays independent).
 SFF3_TEST_DIR := $(BUILD)/sff3-test
 SFF3_PROBE := $(SFF3_TEST_DIR)/probe$(if $(filter win32,$(MUGEN_FAMILY)),.exe)
@@ -1371,8 +1384,8 @@ check-pkgconfig:
 	done; \
 	if [ -n "$$missing" ]; then \
 	  echo "error: pkg-config cannot find:$$missing"; \
-	  echo "       install those development packages (docs/BUILD-MINGW.md,"; \
-	  echo "       docs/BUILD-LINUX.md), or pass PKG_LIBS=... PKG_CFLAGS=... yourself"; \
+	  echo "       install those development packages (docs/BUILDING.md),"; \
+	  echo "       or pass PKG_LIBS=... PKG_CFLAGS=... yourself"; \
 	  exit 1; \
 	fi; \
 	echo "pkg-config ok: $(STATIC_PKGS)"
@@ -1400,7 +1413,7 @@ endif
 # --- housekeeping -----------------------------------------------------------
 
 clean:
-	rm -rf $(OBJ_DIR) $(LIB_DIR) $(ICON_DIR) $(TARGET) $(STRIPPED) $(SFFCLI_BIN)
+	rm -rf $(OBJ_DIR) $(LIB_DIR) $(ICON_DIR) $(TARGET) $(STRIPPED) $(SFFCLI_BIN) $(SNDCLI_BIN)
 
 distclean:
 	rm -rf $(BUILD)

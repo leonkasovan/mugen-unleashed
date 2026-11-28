@@ -44,7 +44,7 @@
 #   MUGEN_MODEL3D glTF models, 0 or 1       (default follows the renderer)
 #   MUGEN_TARGET  the target, if not the host's
 #
-# See docs/BUILD-LINUX.md.
+# See docs/BUILDING.md.
 set -eu
 
 # Resolve the script before changing directory, so a relative invocation from
@@ -113,7 +113,7 @@ if [ "$UNAME_S" != "Linux" ]; then
     fail "build.sh builds Linux natively; on $UNAME_S use build.bat (Windows) or a platform port"
 fi
 if [ -n "${CROSS_COMPILE:-}" ]; then
-    fail "build.sh is the native Linux entry point; run make directly with CROSS_COMPILE=/XSYSROOT= (docs/BUILD-LINUX.md)"
+    fail "build.sh is the native Linux entry point; run make directly with CROSS_COMPILE=/XSYSROOT= (docs/BUILDING.md)"
 fi
 
 # ------------------------------------------------------------- toolchain --
@@ -121,7 +121,7 @@ fi
 # uname -m never decides the architecture: the compiler wins on disagreement.
 CC=${CC:-gcc}
 command -v "$CC" >/dev/null 2>&1 ||
-    fail "no '$CC' in PATH; install build-essential (docs/BUILD-LINUX.md)"
+    fail "no '$CC' in PATH; install build-essential (docs/BUILDING.md)"
 
 TRIPLE=$("$CC" -dumpmachine 2>/dev/null || true)
 if [ -z "$TRIPLE" ]; then
@@ -192,10 +192,10 @@ esac
 
 for t in make ar strip; do
     command -v "$t" >/dev/null 2>&1 ||
-        fail "$t not found in PATH; install build-essential (docs/BUILD-LINUX.md)"
+        fail "$t not found in PATH; install build-essential (docs/BUILDING.md)"
 done
 command -v pkg-config >/dev/null 2>&1 ||
-    fail "pkg-config not found; install pkg-config (docs/BUILD-LINUX.md)"
+    fail "pkg-config not found; install pkg-config (docs/BUILDING.md)"
 
 if [ "$GLES" = 1 ]; then
     RENDERER='OpenGL ES 3.0'
@@ -230,7 +230,7 @@ for p in $PKGS; do
 done
 if [ -n "$MISSING" ]; then
     printf '\nERROR: pkg-config cannot find:%s\n' "$MISSING" >&2
-    printf '       install the development packages (docs/BUILD-LINUX.md):\n' >&2
+    printf '       install the development packages (docs/BUILDING.md):\n' >&2
     printf '         sudo apt-get install build-essential pkg-config libsdl2-dev \\\n' >&2
     printf '             libsdl2-mixer-dev libsdl2-ttf-dev zlib1g-dev libpng-dev libglu1-mesa-dev\n' >&2
     exit 1
