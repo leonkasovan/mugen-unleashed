@@ -1143,6 +1143,48 @@ static void test_zss_shaderset(void)
     zss_no_allocs();
     puts("ok: ShaderSet uses ZSS frame locals and releases controller expressions");
 }
+
+static void test_shaderset_duration(void)
+{
+    const SpriteShaderState seed = {.asset = 1, .time = -1};
+    const SpriteShaderParams params = {0};
+    unsigned saved_frame = game.frames;
+    int recipient;
+
+    /* Exercise the application path, not just the afterimage snapshot helper.
+     * Both recipient update orders must leave the newly set time intact. */
+    for (int tick_before = 0; tick_before <= 1; ++tick_before) {
+        game.frames = 40;
+        SpriteShader_Inherit(&recipient, &seed);
+        if (tick_before) SpriteShader_Tick(&recipient);
+        SpriteShader_Apply(&recipient, &owner, &player, &params, NULL, 1, 0);
+        if (!tick_before) SpriteShader_Tick(&recipient);
+        assert(SpriteShader_Get(&recipient) != NULL);
+        assert(SpriteShader_Get(&recipient)->time == 1);
+        assert(SpriteShader_Get(&recipient)->elapsed == 1);
+
+        ++game.frames;
+        SpriteShader_Tick(&recipient);
+        assert(SpriteShader_Get(&recipient) == NULL);
+    }
+    /* A shader parameter update without shader.time does not renew the timer. */
+    {
+        SpriteShaderParams update = {.configured = 1, .used = 1};
+        Expr_SetInt(&update.duration, INT_MIN);
+        Expr_SetInt(&update.params[0], 2);
+        for (int i = 0; i < 3; ++i) Expr_SetInt(&update.passes[i], -1);
+        SpriteShader_Inherit(&recipient, &seed);
+        SpriteShader_Apply(&recipient, &owner, &player, &params, NULL, 1, 0);
+        ++game.frames;
+        SpriteShader_ApplyObject(&recipient, &player, &update, NULL);
+        assert(SpriteShader_Get(&recipient)->params[0] == 2.0f);
+        SpriteShader_Tick(&recipient);
+        assert(SpriteShader_Get(&recipient) == NULL);
+    }
+    game.frames = saved_frame;
+    zss_no_allocs();
+    puts("ok: ShaderSet duration survives its application frame but is not renewed by parameter-only object updates");
+}
 #include "test_zss_ai_map.inc"
 #include "test_zss_assertspecial.inc"
 #include "test_zss_nocrouch.inc"
@@ -1172,6 +1214,7 @@ int main(void)
     test_zss_playsnd();
     test_zss_palfx();
     test_zss_shaderset();
+    test_shaderset_duration();
     test_zss_ai_map();
     test_zss_assertspecial();
     test_zss_nocrouch();

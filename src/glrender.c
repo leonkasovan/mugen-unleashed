@@ -97,6 +97,7 @@ static int Glr_LoadShader(const char **defines, GlProgram *prog, const char *nam
 typedef struct GlrEffectProgram {
     unsigned id;
     unsigned variant;
+    int indexed;            /* the sprite family the program was built for */
     GlProgram program;
     int params[16], time, elapsed, resolution, aspect, textures[2], grab;
 } GlrEffectProgram;
@@ -106,12 +107,15 @@ static unsigned effect_cursor;
 /*
  * The effect program for the draw in flight (indexed/rgba x special quad), or
  * NULL to draw with the stock program. Programs are compiled on first use and
- * cached by asset; the table is a small FIFO, so a pack that cycles through
- * more effects than slots recompiles rather than growing without bound.
+ * cached by asset, variant and sprite family in a bounded FIFO.
  *
  * Port integration: Glr_LoadShader takes the asset, so the effect body is
  * spliced into whichever texture source this build prefers (the game's data/
  * file on desktop, the embedded dialect on Vita).
+ *
+ * Port fix: indexed and RGBA sprites need separate cache entries because
+ * only indexed sprites sample a palette. A zero program with a populated key
+ * caches a failure until eviction or renderer reset, avoiding per-draw retries.
  */
 #define GLR_EFFECT_PROGRAM_SLOTS 32
 
@@ -127,7 +131,7 @@ static const GlrEffectProgram *Glr_SelectEffect(int variant, int indexed, const 
     id = SpriteShader_ProgramId(asset);
     for (i = 0; i < GLR_EFFECT_PROGRAM_SLOTS; ++i) {
         entry = &effect_programs[i];
-        if (entry->id == id && entry->variant == (unsigned)variant) {
+        if (entry->id == id && entry->variant == (unsigned)variant && entry->indexed == indexed) {
             return entry->program.program != 0 ? entry : NULL;
         }
     }
@@ -136,6 +140,7 @@ static const GlrEffectProgram *Glr_SelectEffect(int variant, int indexed, const 
     Glr_FreeProgram(&entry->program);
     entry->id = id;
     entry->variant = (unsigned)variant;
+    entry->indexed = indexed;
     /*
      * The effect wraps the stock colour function, so it takes the stock
      * variant's own define set: the same index mode, perspective mode and
@@ -143,7 +148,7 @@ static const GlrEffectProgram *Glr_SelectEffect(int variant, int indexed, const 
      */
     if (!Glr_LoadShader(g_glShaderDefines[variant], &entry->program, indexed ? "indexed" : "rgba", 0, asset)) {
         Log_Printf("ShaderSet: GL effect failed for %s, using stock shader\n", SpriteShader_AssetPath(asset));
-        entry->id = 0;
+        /* The key stays: this is a known failure, not an empty slot. */
         return NULL;
     }
     program = entry->program.program;
@@ -166,7 +171,6 @@ static const GlrEffectProgram *Glr_SelectEffect(int variant, int indexed, const 
 #ifdef MUGEN_VITA_GL
     if (entry->grab != -1) {
         Glr_FreeProgram(&entry->program);
-        entry->id = 0;
         Log_Printf("ShaderSet: framebuffer sampling is disabled on VitaGL\n");
         return NULL;
     }

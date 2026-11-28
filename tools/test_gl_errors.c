@@ -36,6 +36,8 @@ void VitaGl_DrawQuad(const VitaGlVertexInterface *vertex, const float *v, int sp
 #define GL_FRAMEBUFFER GL_FRAMEBUFFER_EXT
 #define GL_FRAMEBUFFER_BINDING GL_FRAMEBUFFER_BINDING_EXT
 #define GL_RENDERBUFFER GL_RENDERBUFFER_EXT
+#define GL_RENDERBUFFER_DEPTH_SIZE GL_RENDERBUFFER_DEPTH_SIZE_EXT
+#define glGetRenderbufferParameteriv glGetRenderbufferParameterivEXT
 #define GL_COLOR_ATTACHMENT0 GL_COLOR_ATTACHMENT0_EXT
 #define GL_DEPTH_ATTACHMENT GL_DEPTH_ATTACHMENT_EXT
 #define GL_FRAMEBUFFER_COMPLETE GL_FRAMEBUFFER_COMPLETE_EXT
@@ -71,7 +73,6 @@ int GpuTime_Init(void) { return 0; }
 void GpuTime_Reset(void) {}
 void GpuTime_BeginPresent(void) {}
 void GpuTime_EndPresent(void) {}
-Uint64 SDLCALL SDL_GetPerformanceCounter(void) { return 0; }
 #else
 int Test_LoadGL(void);
 #define gladLoadGL Test_LoadGL
@@ -97,6 +98,22 @@ void Test_DrawGL(SpriteSet *set,int s,const DrawParams *dp);
 #endif
 #include "../src/gfx.c"
 
+/* The cache test drives the real renderer and mock compiler. Source assembly
+ * and auxiliary texture uploads are independent of program selection. */
+struct SpriteShaderAsset { unsigned id; };
+static const SpriteShaderAsset *mock_effect;
+const SpriteShaderState *g_spriteShaderDraw;
+const SpriteShaderAsset *SpriteShader_DrawAsset(void) { return mock_effect; }
+unsigned SpriteShader_ProgramId(const SpriteShaderAsset *asset) { return asset->id; }
+const char *SpriteShader_AssetPath(const SpriteShaderAsset *asset) { return "mock effect"; }
+char *SpriteShader_Fragment(const char *base, const SpriteShaderAsset *asset, const char *coord)
+{
+    return strdup(base);
+}
+float SpriteShader_Aspect(void) { return 1.0f; }
+void SpriteShader_BindResources(const int textures[2], int grab) {}
+void SpriteShader_FreeTextures(void) {}
+
 /* This mock covers runtime packing and GL failure boundaries. Native archive
  * loading and page textures are exercised by the SFF3 integration probe. */
 GlTex *Sff3_Texture(const Sprite *sprite, float rect[4]) { return NULL; }
@@ -107,7 +124,7 @@ void GlBatch_Flush(void) {}
 #endif
 #endif
 static size_t review_gpu_limit;
-static GLenum pending;
+static GLenum mock_gl_error;
 static unsigned next_id = 10, binding, color_attachment, depth_attachment;
 static int image_calls, sub_calls, fail_image, fail_read, fail_depth, fail_fbo, fail_bind_null;
 static int gen_calls, fail_gen_at;
@@ -154,7 +171,7 @@ void Log_Printf(const char *fmt, ...)
 }
 void MatchLog_Printf(int level, const char *fmt, ...) { (void)level; (void)fmt; }
 Uint64 SDLCALL SDL_GetPerformanceCounter(void) { return 0; }
-static GLenum APIENTRY error_get(void) { GLenum e = pending; pending = 0; return e; }
+static GLenum APIENTRY error_get(void) { GLenum e = mock_gl_error; mock_gl_error = 0; return e; }
 static void APIENTRY gen(GLsizei n, GLuint *p)
 { while (n--) { gen_calls++; *p++ = gen_calls == fail_gen_at ? 0 : next_id++; } }
 static void APIENTRY del_tex(GLsizei n, const GLuint *p) { deleted_textures += n; }
@@ -162,14 +179,14 @@ static void APIENTRY del_depth(GLsizei n, const GLuint *p) { deleted_depth += n;
 static void APIENTRY del_fbo(GLsizei n, const GLuint *p) { deleted_fbos += n; }
 static void APIENTRY bind_tex(GLenum t, GLuint id) {}
 static void APIENTRY parameter(GLenum t, GLenum p, GLint v)
-{ parameter_calls++; if (v == -123) pending = GL_INVALID_ENUM; }
+{ parameter_calls++; if (v == -123) mock_gl_error = GL_INVALID_ENUM; }
 static void APIENTRY pixel_store(GLenum t, GLint v) {}
 static void APIENTRY image(GLenum t, GLint l, GLint i, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void *p)
 { image_calls++;
-  if (review_gpu_limit && g_glTexMemory + (size_t)w*h*(f==GL_RGBA?4:f==GL_RGB?3:1) > review_gpu_limit) pending=GL_OUT_OF_MEMORY;
-  if (fail_image) { fail_image = 0; pending = GL_OUT_OF_MEMORY; } }
+  if (review_gpu_limit && g_glTexMemory + (size_t)w*h*(f==GL_RGBA?4:f==GL_RGB?3:1) > review_gpu_limit) mock_gl_error=GL_OUT_OF_MEMORY;
+  if (fail_image) { fail_image = 0; mock_gl_error = GL_OUT_OF_MEMORY; } }
 static void APIENTRY subimage(GLenum t, GLint l, GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum ty, const void *p)
-{ sub_calls++; if (fail_image) { fail_image = 0; pending = GL_OUT_OF_MEMORY; } }
+{ sub_calls++; if (fail_image) { fail_image = 0; mock_gl_error = GL_OUT_OF_MEMORY; } }
 static void APIENTRY get_int(GLenum p, GLint *v)
 {
     if (p == GL_FRAMEBUFFER_BINDING_EXT) *v = binding;
@@ -182,7 +199,7 @@ static void APIENTRY bind_fbo(GLenum t, GLuint id)
 {
     /* fail_bind_null: a driver refusing the default framebuffer. Distinguishes
      * "cannot restore the frame" from "cannot bind the offscreen target". */
-    if (fail_bind_null && id == 0) { pending = GL_INVALID_OPERATION; return; }
+    if (fail_bind_null && id == 0) { mock_gl_error = GL_INVALID_OPERATION; return; }
     binding = id;
 }
 static void APIENTRY attach_tex(GLenum a, GLenum b, GLenum c, GLuint id, GLint l) { color_attachment = id; }
@@ -190,12 +207,19 @@ static void APIENTRY attach_depth(GLenum a, GLenum b, GLenum c, GLuint id) { dep
 static GLenum APIENTRY fbo_status(GLenum t)
 { return fail_fbo ? GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT_EXT : GL_FRAMEBUFFER_COMPLETE_EXT; }
 static void APIENTRY depth_store(GLenum t, GLenum f, GLsizei w, GLsizei h)
-{ if (fail_depth) pending = GL_OUT_OF_MEMORY; }
+{ if (fail_depth) mock_gl_error = GL_OUT_OF_MEMORY; }
+#ifdef TEST_GLES
+static void APIENTRY depth_query(GLenum target, GLenum pname, GLint *value)
+{
+    assert(target == GL_RENDERBUFFER && pname == GL_RENDERBUFFER_DEPTH_SIZE);
+    *value = 24;
+}
+#endif
 static void APIENTRY read_pixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, void *p)
 {
     size_t i;
     unsigned int *out = p;
-    if (fail_read) { pending = GL_INVALID_OPERATION; return; }
+    if (fail_read) { mock_gl_error = GL_INVALID_OPERATION; return; }
     for (i = 0; i < (size_t)w*h; i++) out[i] = read_mode == 1 ? 0xFF000000u :
         (read_mode == 2 ? 0xFFFFFFFFu : ((i & 1) ? 0xFF000000u : 0xFFFFFFFFu));
 }
@@ -212,7 +236,7 @@ static void APIENTRY compile(GLuint s)
 {
     compile_calls++;
 #ifdef TEST_VITA
-    if (compiler_missing || compile_error_only) pending = GL_INVALID_OPERATION;
+    if (compiler_missing || compile_error_only) mock_gl_error = GL_INVALID_OPERATION;
 #endif
 }
 static void APIENTRY shader_iv(GLuint s, GLenum p, GLint *v)
@@ -248,6 +272,7 @@ static void APIENTRY del_program(GLuint p) { deleted_programs++; }
 static GLint APIENTRY uniform_location(GLuint p, const GLchar *name)
 {
 #ifdef TEST_VITA
+    if (!strcmp(name, "bgl_RenderedTexture")) return -1;
     if (!strcmp(name, "aPosition")) { vertex_lookups++; return missing_vertex_attribute ? -1 : 2; }
     if (!strcmp(name, "aTexCoord")) { vertex_lookups++; return 5; }
     if (!strcmp(name, "uMvp")) { vertex_lookups++; return 9; }
@@ -299,6 +324,9 @@ static void install(void)
     SET(FramebufferTexture2DEXT,attach_tex); SET(FramebufferRenderbufferEXT,attach_depth);
     SET(CheckFramebufferStatusEXT,fbo_status); SET(GenRenderbuffersEXT,gen); SET(DeleteRenderbuffersEXT,del_depth);
     SET(BindRenderbufferEXT,bind_tex); SET(RenderbufferStorageEXT,depth_store); SET(ReadPixels,read_pixels);
+#ifdef TEST_GLES
+    SET(GetRenderbufferParameterivEXT,depth_query);
+#endif
     SET(CreateShader,create_shader); SET(CreateProgram,create_program); SET(ShaderSource,source); SET(CompileShader,compile);
     SET(GetShaderiv,shader_iv); SET(GetProgramiv,program_iv); SET(IsShader,is_shader);
     SET(GetShaderInfoLog,shader_log); SET(GetProgramInfoLog,shader_log); SET(AttachShader,attach_shader);
@@ -690,8 +718,38 @@ static void test_programs_lifetime(void)
 #endif
     { unsigned id=p.program; shader_ok=0;assert(!Gl_LoadShader(defs,&p,"rgba") && p.program == id);shader_ok=1; }
     Glr_FreeProgram(&p);
-    assert(remove("data/rgba.frag") == 0);assert(!Gl_LoadShaders());
-    assert(g_glProgramsIndexed[0].program == 0); Gl_Deinit();
+    /*
+     * The stock data/ shaders are not required: Glr_ShaderText falls back to
+     * the embedded dialect -- always on the Vita, and on the desktop when the
+     * file is absent -- so removing them must still load a complete set. The
+     * atlas programs are the desktop exception (they are adapted from the
+     * game's own file and have no embedded equivalent). A failed load leaves
+     * the previous set installed.
+     */
+    assert(remove("data/rgba.frag") == 0);
+    assert(remove("data/indexed.vert") == 0);
+    assert(remove("data/indexed.frag") == 0);
+    assert(Gl_LoadShaders());
+    assert(g_glProgramsIndexed[0].program != 0 && g_glProgramsRgba[0].program != 0);
+#ifndef TEST_VITA
+    assert(atlas_indexed.program == 0 && atlas_rgba.program == 0);
+#endif
+    {
+        unsigned keep = g_glProgramsIndexed[0].program;
+
+        shader_ok = 0;
+        assert(!Gl_LoadShaders());
+        shader_ok = 1;
+        assert(g_glProgramsIndexed[0].program == keep);
+    }
+    Gl_Deinit();
+    assert(g_glProgramsIndexed[0].program == 0);
+    /* The Gl_ReadFile check below reads this file; put its stub back. */
+    {
+        FILE *restore = fopen("data/indexed.vert", "wb");
+        assert(restore != NULL && fputs("void main(){}\n", restore) >= 0);
+        assert(fclose(restore) == 0);
+    }
     /* A partially owned resource must be cleaned even without ready=true. */
     g_glSysTex[0]=GlTex_Create(); assert(g_glSysTex[0]);g_glInitialized=0;n=deleted_textures;
     Gl_Deinit();assert(deleted_textures == n+1 && g_glSysTex[0] == NULL);
@@ -875,6 +933,51 @@ static void test_stream_reservation(void)
  * exercises the production program/uniform/sampler caches, texture uploads,
  * shader reloads, failure handling and eviction. */
 
+#ifdef TEST_GLES
+#define SELECT_EFFECT(indexed) Gles_SelectEffect(indexed)
+#define FREE_EFFECTS() gles_free_programs()
+#else
+#define SELECT_EFFECT(indexed) Glr_SelectEffect(0, indexed, mock_effect)
+#define FREE_EFFECTS() Gl_FreeShaders()
+#endif
+
+static void test_effect_cache(void)
+{
+    const SpriteShaderState state = {.asset = 1};
+    const SpriteShaderAsset good[] = {{1}, {2}};
+    const SpriteShaderAsset broken = {3};
+    int calls;
+
+    g_spriteShaderDraw = &state;
+    for (int first = 0; first <= 1; ++first) {
+        mock_effect = &good[first];
+        calls = compile_calls;
+        assert(SELECT_EFFECT(first) != NULL);
+        unsigned program = SELECT_EFFECT(first)->program.program;
+        assert(SELECT_EFFECT(!first) != NULL);
+        assert(SELECT_EFFECT(!first)->program.program != program);
+        assert(SELECT_EFFECT(first)->program.program == program);
+        assert(compile_calls == calls + 4);
+    }
+
+    mock_effect = &broken;
+    link_ok = 0;
+    calls = compile_calls;
+    assert(SELECT_EFFECT(1) == NULL);
+    assert(compile_calls > calls);
+    calls = compile_calls;
+    assert(SELECT_EFFECT(1) == NULL && compile_calls == calls);
+    link_ok = 1;
+    assert(SELECT_EFFECT(1) == NULL && compile_calls == calls);
+    assert(SELECT_EFFECT(0) != NULL); /* Other family is not poisoned. */
+    FREE_EFFECTS();
+    assert(SELECT_EFFECT(1) != NULL); /* Clearing the cache allows retry. */
+    FREE_EFFECTS();
+    g_spriteShaderDraw = NULL;
+    mock_effect = NULL;
+    puts("ok: ShaderSet caches each sprite family and reuses compile failures");
+}
+
 int main(void)
 {
 #ifdef TEST_EXPECT_BITS
@@ -892,6 +995,7 @@ int main(void)
 #ifdef TEST_VITA
     test_vita_render_cache();
 #endif
+    test_effect_cache();
     puts("ok: GL error regression tests passed");
     return 0;
 }

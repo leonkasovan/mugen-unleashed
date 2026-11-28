@@ -48,7 +48,7 @@ ShaderSet { name: "tint"; time: 20; param0: 0.4; param15: 0.7 }
 | Field | Behavior |
 | --- | --- |
 | `name` | Shader alias. Omit it to update the active shader. Use an empty name to clear the effect. |
-| `time` | Duration in simulation ticks. Defaults to one tick. Use `0` to clear or `-1` to keep the effect until it is cleared or the object resets. |
+| `time` | Duration in simulation ticks, including the tick when the effect is applied. Defaults to one tick. Use `0` to clear or `-1` to keep the effect until it is cleared or the object resets. |
 | `param0` through `param15` | Float expressions exposed as `param[0]` through `param[15]`. Use literal indices for VitaGL. |
 | `tex1.spr`, `tex2.spr` | Optional SFF sprite, specified as group and image numbers. |
 | `tex1.anim`, `tex2.anim` | Optional AIR action number for an animated texture. Takes precedence over the sprite in that slot. |
@@ -97,8 +97,9 @@ param15 = 0.7
 Use the portable include and the syntax accepted by GLSL 1.20 and GLSL ES
 1.00. A missing file or shader compilation/link error falls back to the stock
 sprite shader. Check `mugen.log` for `ShaderSet:` diagnostics. A first draw can
-compile a new shader variant. Framebuffer sampling also copies the render
-target for each draw that uses it.
+compile a new shader variant. Failed variants stay on the stock shader until
+that cache entry is evicted or the renderer resets. Framebuffer sampling also
+copies the render target for each draw that uses it.
 
 ## Handheld verification
 

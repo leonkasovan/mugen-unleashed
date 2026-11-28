@@ -25,6 +25,8 @@ typedef struct ShaderBinding {
     SpriteShaderState baseline;
     AnimState animation[2];
     unsigned char animated[2];
+    unsigned applied_frame;
+    int fresh_duration;
     const struct ShaderBinding *stage_rule;
     const struct ShaderBinding *stage_pending;
     Anim *stage_anim;
@@ -315,7 +317,13 @@ void SpriteShader_Tick(const void *object)
 {
     ShaderBinding *binding = *Binding(object);
     if (binding) {
-        if (binding->state.time > 0 && --binding->state.time == 0)
+        /* Port fix: -4 and redirects can apply before the recipient ticks.
+         * Do not consume the new duration on its application frame. Keep
+         * elapsed time and auxiliary animation moving even if it is renewed
+         * by a controller every frame. */
+        if (binding->fresh_duration && binding->applied_frame != g_game->frames)
+            binding->fresh_duration = 0;
+        if (!binding->fresh_duration && binding->state.time > 0 && --binding->state.time == 0)
             SpriteShader_Clear(object);
         else {
             ++binding->state.elapsed;
@@ -348,9 +356,9 @@ static void StartTextureAnimation(ShaderBinding *binding, int slot, Anim *asset,
     }
 }
 
-void SpriteShader_Apply(const void *object, const void *owner, Player *p,
+static void ApplyEffect(const void *object, const void *owner, Player *p,
                         const SpriteShaderParams *params, ExprEvalCtx *frame,
-                        int time, unsigned inherit)
+                        int time, unsigned inherit, int renew_duration)
 {
     if (time == 0 || (params->name && !params->name[0])) {
         SpriteShader_Clear(object);
@@ -382,6 +390,10 @@ void SpriteShader_Apply(const void *object, const void *owner, Player *p,
     binding->state.asset = asset;
     binding->state.time = time;
     binding->state.inherit = inherit;
+    if (renew_duration) {
+        binding->applied_frame = g_game->frames;
+        binding->fresh_duration = 1;
+    }
     for (int i = 0; i < 16; ++i)
         if (params->used & (1u << i))
             binding->state.params[i] = Expr_EvalFloatCtx(p, &params->params[i], frame);
@@ -402,6 +414,13 @@ void SpriteShader_Apply(const void *object, const void *owner, Player *p,
     }
 }
 
+void SpriteShader_Apply(const void *object, const void *owner, Player *p,
+                        const SpriteShaderParams *params, ExprEvalCtx *frame,
+                        int time, unsigned inherit)
+{
+    ApplyEffect(object, owner, p, params, frame, time, inherit, 1);
+}
+
 void SpriteShader_ApplyObject(const void *object, Player *p, const SpriteShaderParams *params, ExprEvalCtx *frame)
 {
     if (!params || !params->configured)
@@ -414,8 +433,10 @@ void SpriteShader_ApplyObject(const void *object, Player *p, const SpriteShaderP
         if (flag >= 0)
             passes = (passes & ~(1u << i)) | ((unsigned)(flag != 0) << i);
     }
-    SpriteShader_Apply(object, p->data, p, params, frame,
-                       time != INT_MIN ? time : current ? current->time : -1, passes);
+    /* A parameter-only ModifyExplod preserves the existing expiry. */
+    ApplyEffect(object, p->data, p, params, frame,
+                time != INT_MIN ? time : current ? current->time : -1, passes,
+                time != INT_MIN || current == NULL);
 }
 
 static ShaderBinding *Store(const void *object, const SpriteShaderState *state)
@@ -427,6 +448,7 @@ static ShaderBinding *Store(const void *object, const SpriteShaderState *state)
         (*entry)->object = object;
     }
     (*entry)->state = *state;
+    (*entry)->fresh_duration = 0;
     return *entry;
 }
 

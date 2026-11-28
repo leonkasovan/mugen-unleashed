@@ -1114,6 +1114,11 @@ static unsigned effect_cursor;
  * only SpriteShader_Fragment's result is owned. The branch this came from
  * freed all three, which on this tree is a free() of static storage the moment
  * an effect is used.
+ *
+ * A failed attempt keeps its key with program.program == 0: that is a known
+ * failure, and a persistent effect must fall back to the stock shader instead
+ * of recompiling and re-logging on every draw. The entry is retried once its
+ * slot is evicted or the context is rebuilt.
  */
 static const GlesEffectProgram *Gles_SelectEffect(int indexed)
 {
@@ -1150,12 +1155,11 @@ static const GlesEffectProgram *Gles_SelectEffect(int indexed)
     base = gles_read_shader(indexed ? "indexed.frag" : "rgba.frag");
     frag = base != NULL ? SpriteShader_Fragment(base, asset, "v_texcoord") : NULL;
     if (vert == NULL || frag == NULL) {
-        /* Not a compile failure: the asset is unusable, so it never becomes a
-         * cache entry. Report it as such rather than as a shader error. */
+        /* No source could be assembled. Keep the cached fallback, but report
+         * a source error rather than a compiler failure. */
         Log_Printf("ShaderSet: %s cannot extend this renderer's sprite shader\n",
                    SpriteShader_AssetPath(asset));
         free(frag);
-        entry->id = 0;
         return NULL;
     }
     gles_build_defines(defines, sizeof(defines));
@@ -1163,7 +1167,7 @@ static const GlesEffectProgram *Gles_SelectEffect(int indexed)
     free(frag);
     if (!ok) {
         Log_Printf("ShaderSet: GLES effect failed for %s, using stock shader\n", SpriteShader_AssetPath(asset));
-        entry->id = 0;
+        /* The key stays: this is a known failure, not an empty slot. */
         return NULL;
     }
     program = entry->program.program;

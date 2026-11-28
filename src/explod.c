@@ -165,6 +165,10 @@ void SysDrawItem_Reset(SysDrawItem *e)
     SpriteSet *set = e->sprites;
     Coord c;
 
+    /* Port addition: a ShaderSet binding is kept outside the item, keyed by the
+     * slot's address, so zeroing the item alone would leave a reused slot
+     * wearing the effect of whatever explod held it before. */
+    SpriteShader_Clear(e);
     memset(e, 0, sizeof(SysDrawItem));
     e->anim = st;
     e->sprites = set;
@@ -994,7 +998,9 @@ void Explods_RemoveOwner(SysDrawList *list, int owner_id, int id)
     }
 }
 
-/* 0x00411580: the explods with removeongethit of a player that was hit. */
+/* 0x00411580: the explods with removeongethit of a player that was hit.
+ * Port fix: use the common free path so a recycled slot cannot retain its
+ * previous item's ShaderSet binding. */
 void Explods_RemoveOnHit(SysDrawList *list, int owner_id)
 {
     int i;
@@ -1002,12 +1008,7 @@ void Explods_RemoveOnHit(SysDrawList *list, int owner_id)
     for (i = 0; i < list->capacity; i++) {
         SysDrawItem *e = &list->items[i];
         if (e->used && e->owner_id == owner_id && e->removeongethit != 0) {
-            if (e->sprites != NULL) {
-                SpriteSet_Free(e->sprites);
-            }
-            e->sprites = NULL;
-            e->draw_sprites = NULL;
-            e->used = 0;
+            SysDrawItem_Free(e);
             list->count--;
         }
     }
