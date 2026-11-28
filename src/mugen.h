@@ -20,6 +20,7 @@
 
 /* UINTPTR_MAX, used below to detect the pointer width on every compiler. */
 #include <stdint.h>
+#include "compat_file.h"
 
 /*
  * Port addition: does the build use the native pthread_t/pthread_mutex_t/

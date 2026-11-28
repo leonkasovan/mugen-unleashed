@@ -779,7 +779,11 @@ set "PATH=%JAVA_HOME%\bin;%PATH%"
 echo.
 echo ==^> Installing missing SDK packages:!MISSING!
 set "YES=%TOOLS%\tmp\yes.txt"
-( for /l %%Y in (1,1,60) do @echo y ) > "%YES%"
+rem Do not put the closing parenthesis on the ECHO line: cmd would write
+rem "y " instead of "y", which sdkmanager rejects at its license prompts.
+> "%YES%" (
+    for /l %%Y in (1,1,60) do @echo y
+)
 if "%MUGEN_ACCEPT_LICENSES%"=="1" (
     echo     accepting the SDK licences on your behalf ^(set MUGEN_ACCEPT_LICENSES=0 to answer them^)
     call "%SDKM%" --sdk_root="%ANDROID_SDK_ROOT%" --licenses < "%YES%"
