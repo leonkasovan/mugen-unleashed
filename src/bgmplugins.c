@@ -756,7 +756,13 @@ int Mpg123_Read(void *instance, void *buf, unsigned int size, unsigned int *got,
                 }
                 /* back to the loop start */
                 {
-                    long offset = (long)inst;
+                    /*
+                     * feedseek overwrites offset before it is read; this only
+                     * gives it a defined starting value. It must not come from
+                     * inst: a pointer does not fit in mpg123's long on LP64,
+                     * and the truncation was a real -Wpointer-to-int-cast.
+                     */
+                    long offset = 0;
                     int start = inst->loop_start;
                     int res = g_mpg123_feedseek(inst->mh, start, SEEK_SET, &offset);
                     inst->pos = start;

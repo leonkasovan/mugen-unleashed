@@ -167,7 +167,9 @@ int main(int argc, char *argv[])
      */
     VitaPower_Init();
 #endif
+#ifdef ANDROID_PORT
 restart:
+#endif
     /*
      * Everything from here on is per-run, and that includes the command line.
      *
