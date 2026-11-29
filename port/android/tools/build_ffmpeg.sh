@@ -5,7 +5,7 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 source_dir="$root/third_party/ffmpeg-7.1.5"
 if [ ! -f "$source_dir/configure" ]; then
-    echo "Initialize FFmpeg with git submodule update --init third_party/ffmpeg-7.1.5" >&2
+    echo "FFmpeg source missing; run: sh tools/fetch_ffmpeg.sh" >&2
     exit 1
 fi
 

@@ -1,3 +1,0 @@
-[submodule "third_party/ffmpeg-7.1.5"]
-	path = third_party/ffmpeg-7.1.5
-	url = https://github.com/FFmpeg/FFmpeg.git

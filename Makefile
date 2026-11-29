@@ -1025,7 +1025,17 @@ $(FFMPEG_CONFIG): FORCE
 	$(Q)printf '%s\n' '$(TRIPLE) $(CC) $(ARCHFLAGS) $(FFMPEG_ARCH_FLAGS)' > "$@.tmp"
 	$(Q)cmp -s "$@.tmp" "$@" && rm -f "$@.tmp" || mv -f "$@.tmp" "$@"
 
-$(FFMPEG_STAMP): $(FFMPEG_CONFIG) $(wildcard $(FFMPEG_SRC)/configure) tools/configure_webm.sh
+# Fetch the pinned source archive when the tree is absent, instead of asking the
+# user to run `git submodule update`. Only reached when the stamp is actually
+# needed (MUGEN_VIDEO_BG=1 and something links it), so a non-WebM build never
+# touches the network. tools/fetch_ffmpeg.sh verifies the pinned SHA-256. --dest
+# is passed so an overridden FFMPEG_SRC is honoured: the fetcher's own default
+# would otherwise write the tree somewhere this target never looks.
+$(FFMPEG_SRC)/configure:
+	@echo "  FETCH   FFmpeg source"
+	$(Q)"$(FFMPEG_SHELL)" "$(abspath tools/fetch_ffmpeg.sh)" --dest "$(FFMPEG_SRC)"
+
+$(FFMPEG_STAMP): $(FFMPEG_CONFIG) $(FFMPEG_SRC)/configure tools/configure_webm.sh
 	@echo "  BUILD   FFmpeg (WebM)"
 	$(Q)rm -rf "$(FFMPEG_BUILD)"
 	$(Q)mkdir -p "$(FFMPEG_BUILD)"

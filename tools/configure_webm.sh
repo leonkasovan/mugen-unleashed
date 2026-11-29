@@ -5,7 +5,7 @@ src=$1
 shell=$2
 shift 2
 if [ ! -f "$src/configure" ]; then
-    echo 'Run git submodule update --init third_party/ffmpeg-7.1.5' >&2
+    echo 'FFmpeg source missing; run: sh tools/fetch_ffmpeg.sh' >&2
     exit 1
 fi
 mkdir -p tmp

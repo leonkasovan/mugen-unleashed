@@ -3,7 +3,7 @@ function(mugen_enable_webm target root)
     set(source "${root}/third_party/ffmpeg-7.1.5")
     set(work "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg")
     if(NOT EXISTS "${source}/configure")
-        message(FATAL_ERROR "WebM requires the pinned FFmpeg source: git submodule update --init third_party/ffmpeg-7.1.5")
+        message(FATAL_ERROR "WebM requires the pinned FFmpeg source: sh tools/fetch_ffmpeg.sh")
     endif()
     # CMake is using Ninja, but FFmpeg's generated makefiles require GNU Make.
     find_program(MUGEN_WEBM_MAKE NAMES gmake make NO_CMAKE_FIND_ROOT_PATH)

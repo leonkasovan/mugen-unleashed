@@ -1,4 +1,6 @@
 /build/
+# FFmpeg source is downloaded by tools/fetch_ffmpeg.sh, not tracked.
+/third_party/ffmpeg-7.1.5/
 /.vs/
 /out/
 *.user
