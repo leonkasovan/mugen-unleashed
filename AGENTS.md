@@ -58,7 +58,9 @@ src/            83 .c + 52 .h — the engine, one file per original module
 third_party/    Lua 5.1.4, libpng 1.2.38, glad 2.1, minizip 0.15, lz4 1.10.0
                 (sprite format 13, a mugen-unleashed addition), sdk,
                 libresample, vitagl,
-                cgltf-1.14 and stb (upstream desktop 3D model support)
+                cgltf-1.14 and stb (upstream desktop 3D model support).
+                ffmpeg-7.1.5 is NOT tracked: tools/fetch_ffmpeg.sh downloads the
+                release archive into it (docs/BUILDING.md, "WebM video backgrounds")
 port/*/cmake/   platform-only CMake helpers; no root MSVC build
 build.bat       installs the two Windows devkits + dependency trees, then builds
 build.sh        the same job natively on Linux: verifies the -dev packages,
@@ -431,17 +433,15 @@ port\psvita\build.bat --check-tools
 port\psvita\build.bat            :: the same, from cmd.exe, with no POSIX shell
 ```
 
-`port\psvita\build.bat` is the cmd.exe entry point and takes the same flags (and
-`build.ps1` beside it is the PowerShell front end: a thin wrapper that forwards to
-`build.bat`, so the two cannot drift): it
+`port\psvita\build.bat` is the cmd.exe entry point and takes the same flags: it
 uses VitaSDK's own `cmake`, `ninja` and `vita-pack-vpk`, Windows' `curl`,
 PowerShell `Get-FileHash` and System32's bsdtar (no `unzip`, no `cygpath`, no
 `uname`), and it exports `VITASDK` with forward slashes because CMake's
 `FindPkgConfig` dies on the `\v` in `C:\vitasdk`. Like the other ports, one
 `build.bat` exists per port: `port\arm64\build.bat`, `port\android\build.bat`,
 `port\psvita\build.bat`, plus the repository root's `build.bat` for the
-Windows/MinGW targets. Each port also has a `build.ps1` — PowerShell-style
-parameters over the same `build.bat` implementation, not a second one.
+Windows/MinGW targets. Each platform has exactly one entry point — there are no
+PowerShell wrappers.
 
 VitaSDK is a release asset (`vitasdk.zip`, SHA-256 pinned in the script) and is
 unpacked to `C:/vitasdk` — one of the two sanctioned exceptions to the

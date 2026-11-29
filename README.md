@@ -12,13 +12,13 @@ retired. Android and PS Vita retain their own CMake projects.
 See the [build guide](docs/BUILDING.md) for prerequisites, platform options,
 output paths and verification. Run these from the repository root:
 
-| Target | Command Prompt or shell | PowerShell |
-|---|---|---|
-| [Windows](docs/BUILDING.md#windows) | `build.bat /build32` | `.\build.ps1 -Build32` |
-| [Native Linux](docs/BUILDING.md#native-linux) | `./build.sh` | `pwsh -File ./build.ps1` |
-| [Linux ARM64 cross-build](docs/BUILDING.md#linux-arm64-cross-build) | `port\arm64\build.bat` | `.\port\arm64\build.ps1` |
-| [Android](docs/BUILDING.md#android) | `port\android\build.bat` | `.\port\android\build.ps1` |
-| [PS Vita](docs/BUILDING.md#ps-vita) | `port\psvita\build.bat` | `.\port\psvita\build.ps1` |
+| Target | Command |
+|---|---|
+| [Windows](docs/BUILDING.md#windows) | `build.bat /build32` |
+| [Native Linux](docs/BUILDING.md#native-linux) | `./build.sh` |
+| [Linux ARM64 cross-build](docs/BUILDING.md#linux-arm64-cross-build) | `port\arm64\build.bat` |
+| [Android](docs/BUILDING.md#android) | `port\android\build.bat` |
+| [PS Vita](docs/BUILDING.md#ps-vita) | `port\psvita\build.bat` |
 
 On Linux, `make MUGEN_ROLLBACK=1` enables experimental 1v1 GGPO rollback
 netplay. See [rollback setup and testing](docs/ROLLBACK.md).

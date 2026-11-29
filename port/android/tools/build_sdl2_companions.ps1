@@ -5,8 +5,7 @@
 .DESCRIPTION
     The build itself is build_sdl2_companions.bat: one implementation, so the
     two entry points cannot drift apart. This script only maps PowerShell
-    parameters onto the environment variables that .bat reads and then runs it,
-    which is how port\android\build.ps1 wraps build.bat.
+    parameters onto the environment variables that .bat reads and then runs it.
 
     Nothing here needs MSYS2, Git Bash, WSL or Python. Downloads go through BITS
     (tools\download.ps1), archives are unpacked by System32's bsdtar, and

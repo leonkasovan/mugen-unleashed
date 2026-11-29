@@ -19,20 +19,12 @@ port\psvita\build.bat
 
 `build.bat` needs no POSIX shell (VitaSDK's own `cmake`/`ninja`/`vita-pack-vpk`,
 BITS for the downloads — `curl.exe` when BITS is unavailable — PowerShell's
-`Get-FileHash` and System32's bsdtar). From
-PowerShell:
+`Get-FileHash` and System32's bsdtar).
 
-```powershell
-.\port\psvita\build.ps1 -CheckTools      # validate, build nothing
-.\port\psvita\build.ps1 -Data install    # build the VPK around install/
-```
-
-`build.ps1` is the PowerShell front end for the same build: `-CheckTools`,
-`-Jobs N`, `-Debug`, `-Clean`, `-NoData`/`-Data DIR` and friends,
-and anything unrecognised is passed through, so `\build.ps1 --profile` works
-too. It forwards to `build.bat` -- one implementation, two front doors -- and
-PowerShell may need `-ExecutionPolicy Bypass` (or `Unblock-File build.ps1`)
-before it will run a local script.
+`--check-tools` validates without building, `--data install` builds the VPK
+around a game tree, `--jobs N` sets parallelism, `--debug` builds a debug
+binary, and `--no-data`, `--no-model3d`/`--no-shaderset`/`--no-video` adjust
+what is packaged and built.
 
 The first run downloads VitaSDK (196 MB,
 cached in `build/downloads/vitasdk.zip`, SHA-256 checked), installs it to

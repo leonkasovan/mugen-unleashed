@@ -3,7 +3,7 @@
 Builds the engine for **Linux arm64** from a Windows host, with Arm's GNU
 toolchain. No arm64 machine, no chroot, no WSL build required.
 
-Two entry points, same job. `build.bat` runs in **cmd.exe** and needs nothing
+One entry point, `build.bat`, runs in **cmd.exe** and needs nothing
 but a devkit: it takes `make`, `sh`, `sed`, `grep` and `strings` from
 `w64devkit`/`x86devkit` and everything else from Windows itself (BITS for the
 downloads, or `curl.exe` where BITS is unavailable — see `tools/download.ps1` —
@@ -16,19 +16,10 @@ port\arm64\build.bat --setup     :: once: download the toolchain (~330 MB)
 port\arm64\build.bat             :: build
 ```
 
-From PowerShell:
-
-```powershell
-.\port\arm64\build.ps1 -CheckTools      # validate, build nothing
-.\port\arm64\build.ps1 -Jobs 8          # build, GLES by default
-```
-
-`build.ps1` is the PowerShell front end for the same build: `-CheckTools`,
-`-Jobs N`, `-Debug`, `-Clean`, `-NoData`/`-Data DIR` and friends,
-and anything unrecognised is passed through, so `\build.ps1 --video` works
-too. It forwards to `build.bat` -- one implementation, two front doors -- and
-PowerShell may need `-ExecutionPolicy Bypass` (or `Unblock-File build.ps1`)
-before it will run a local script.
+`--check-tools` validates without building, `--jobs N` sets parallelism,
+`--debug` builds a debug binary, and `--video`/`--no-video`, `--model3d`/
+`--no-model3d`, `--no-shaderset`, `--data DIR`/`--no-data` adjust what is built
+and packaged.
 
 → `build/linux-arm64-aarch64-none-linux-gnu-sdl2/mugen-linux-arm64`
 (`mugen-linux-arm64-debug` with `--debug`)
@@ -94,9 +85,8 @@ assembled on the build machine.
 
 ## Usage
 
-The two entry points take the same flags; the examples use `build.bat`, which is
-the one that runs in cmd.exe. Under MSYS2/Git Bash, read `build.bat` for the same
-thing.
+`build.bat` is the only entry point and runs in cmd.exe. Under MSYS2/Git Bash,
+read `build.bat` for the same thing.
 
 ```
 port\arm64\build.bat                 download anything missing, then build
@@ -144,13 +134,14 @@ Use the Arm GNU 9.2 toolchain for ArkOS and build the rollback variant from
 
 ```bat
 set ARM64_TOOLCHAIN=9.2
-git submodule update --init -- third_party/ffmpeg-7.1.5
 port\arm64\build.bat --rollback
 ```
 
+The build fetches the pinned FFmpeg source itself (`tools\fetch_ffmpeg.sh`,
+downloaded not submodule-checked-out); nothing to initialise by hand.
+
 The output is `build/linux-arm64-aarch64-none-linux-gnu-sdl2-rollback/mugen-linux-arm64-aarch64-none-linux-gnu`.
-The PowerShell equivalent is `./port/arm64/build.ps1 -Rollback`. The build
-links the toolchain's C++ runtime statically and uses the device's SDL libraries.
+The build links the toolchain's C++ runtime statically and uses the device's SDL libraries.
 
 To keep both variants on the handheld, give the rollback upload its own name.
 

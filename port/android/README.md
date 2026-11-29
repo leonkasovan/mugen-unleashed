@@ -20,7 +20,6 @@ for Windows/Linux; do not invoke it to build this Android port.
 ```text
 port/android/
   build.bat                         setup/check tools, stage inputs, invoke Gradle
-  build.ps1                         the same, PowerShell parameters
   README.md / REVIEW.md / PLAN.md
   app/build.gradle                 ABI, SDK/NDK/CMake pins and signing
   app/src/main/
@@ -63,17 +62,6 @@ missing: Temurin from Adoptium's official metadata, the command-line tools from
 Google's repository XML, and the SDK/NDK/CMake packages through the SDK's own
 `sdkmanager.bat`. Missing SDL2 and its companions are cross-compiled next.
 `--check-tools` validates only and never downloads.
-
-```powershell
-.\port\android\build.ps1 -CheckTools     # validate the tools, build nothing
-.\port\android\build.ps1 -Debug -NoAssets
-```
-
-`build.ps1` is the PowerShell front end: PowerShell-style switches (`-Debug`,
-`-NoAssets`, `-Gles`, `-Model3d`, `-Clean`, `-Offline`, `-Setup`) over the same
-`build.bat`, with unrecognised arguments passed through. PowerShell may need
-`-ExecutionPolicy Bypass` (or `Unblock-File build.ps1`) before it will run a
-local script.
 
 ```bat
 port\android\build.bat --setup
@@ -260,7 +248,7 @@ scene at the same resolution. With `[Debug] ShowFPS = 1`, compare `calls` and
 
 ### WebM backgrounds
 
-WebM backgrounds are enabled by default. CMake builds the pinned FFmpeg source with the Android NDK and links it into `libmain.so`. On Windows, have the w64devkit `bin` directory available (root `build.bat /setup` installs the kit). Disable with `--no-video` or `-PmugenVideoBg=OFF` for direct Gradle builds.
+WebM backgrounds are enabled by default. CMake builds the pinned FFmpeg source with the Android NDK and links it into `libmain.so`. `build.bat` downloads the pinned source (`tools/fetch_ffmpeg.sh`) when it is missing. On Windows, have the w64devkit `bin` directory available (root `build.bat /setup` installs the kit). Disable with `--no-video` or `-PmugenVideoBg=OFF` for direct Gradle builds.
 
 A shared-library override is still supported: `port/android/tools/build_ffmpeg.sh` builds a prefix on a Linux/macOS NDK host. Point `FFMPEG_DEPS_DIR` (or the Gradle `ffmpegDepsDir` property) at the prefix; Gradle packages the imported shared libraries. Keep the prefix outside `app/src/main/jniLibs`.
 

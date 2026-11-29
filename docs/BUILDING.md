@@ -4,15 +4,13 @@ Run the commands from the repository root unless noted otherwise. Start with the
 
 | Target | Build host | Entry point | Main output |
 |---|---|---|---|
-| [Windows 32-bit or 64-bit](#windows) | Windows | [`build.bat`](../build.bat) or [`build.ps1`](../build.ps1) | `mugen-win32.exe` / `mugen-win64.exe` |
-| [Native Linux](#native-linux) | Linux | [`build.sh`](../build.sh) or [`build.ps1`](../build.ps1) with PowerShell 7 | `mugen-linux-x64`, `mugen-linux-x86` or `mugen-linux-arm64` |
-| [Linux ARM64 handheld](#linux-arm64-cross-build) | Windows | [`port/arm64/build.bat`](../port/arm64/build.bat) or [`port/arm64/build.ps1`](../port/arm64/build.ps1) | `mugen-linux-arm64` |
-| [Android ARM64](#android) | Windows | [`port/android/build.bat`](../port/android/build.bat) or [`port/android/build.ps1`](../port/android/build.ps1) | `mugen-android-arm64-v8a.apk` |
-| [PS Vita](#ps-vita) | Windows | [`port/psvita/build.bat`](../port/psvita/build.bat) or [`port/psvita/build.ps1`](../port/psvita/build.ps1) | `mugen-psvita.vpk` |
+| [Windows 32-bit or 64-bit](#windows) | Windows | [`build.bat`](../build.bat) | `mugen-win32.exe` / `mugen-win64.exe` |
+| [Native Linux](#native-linux) | Linux | [`build.sh`](../build.sh) | `mugen-linux-x64`, `mugen-linux-x86` or `mugen-linux-arm64` |
+| [Linux ARM64 handheld](#linux-arm64-cross-build) | Windows | [`port/arm64/build.bat`](../port/arm64/build.bat) | `mugen-linux-arm64` |
+| [Android ARM64](#android) | Windows | [`port/android/build.bat`](../port/android/build.bat) | `mugen-android-arm64-v8a.apk` |
+| [PS Vita](#ps-vita) | Windows | [`port/psvita/build.bat`](../port/psvita/build.bat) | `mugen-psvita.vpk` |
 
-The root `build.ps1` is a launcher, not a separate build implementation. It accepts PowerShell parameters and forwards the exit code from `build.bat` on Windows or `build.sh` on Linux. The port PowerShell launchers each call their own `build.bat`. On Windows, use the batch command instead if local PowerShell execution policy does not allow the wrapper to run.
-
-Build products go under `build/`; downloads and setup scratch space normally go in `build/downloads/` and `build/tmp/`. Windows scripts can fetch setup inputs with the shared PowerShell downloader (BITS, optional `curl.exe`, then `Invoke-WebRequest`); no separately installed `curl` or `wget` is needed. Build-time compilers, SDKs and runtime graphics requirements still apply.
+Each platform has exactly one entry point, a `build.bat` (or `build.sh` on native Linux); there are no PowerShell wrappers. Build products go under `build/`; downloads and setup scratch space normally go in `build/downloads/` and `build/tmp/`. Windows scripts can fetch setup inputs with the shared PowerShell downloader (BITS, optional `curl.exe`, then `Invoke-WebRequest`); no separately installed `curl` or `wget` is needed. Build-time compilers, SDKs and runtime graphics requirements still apply.
 
 For the standalone sprite, sound bank and path-checking utilities, see the [asset tools guide](ASSET_TOOLS.md).
 
@@ -20,30 +18,20 @@ For the standalone sprite, sound bank and path-checking utilities, see the [asse
 
 Use the 32-bit build for fidelity comparisons with the original engine. The 64-bit build is available but is not equivalent to a full compatibility or fidelity audit.
 
-**Command Prompt:**
-
 ```bat
 build.bat /build32
 build.bat /build64
 build.bat /check
 ```
 
-**PowerShell:**
+Use just `build.bat` with no arguments to build and install both architectures. The batch file accepts `/flag` and `--flag` interchangeably.
 
-```powershell
-.\build.ps1 -Build32 -Jobs 8
-.\build.ps1 -Build64
-.\build.ps1 -Check
-```
-
-Use just `build.bat` or `.\build.ps1` with no arguments to build and install both architectures. The batch file accepts `/flag` and `--flag`. The PowerShell launcher accepts `-Build`, `-Build32`, `-Build64`, `-Setup`, `-Check`, or `-Clean` as alternative modes; `-Force` and `-Jobs N` are modifiers.
-
-| Batch / PowerShell | What it does |
+| Flag | What it does |
 |---|---|
-| `/setup` / `-Setup` | Prepare the devkits, dependencies and game data without compiling. |
-| `/check` / `-Check` | Verify what is installed; neither fetch nor build. |
-| `/force` / `-Force` | Reinstall kits and dependency trees even if they exist. A verified download cache can still be reused. Pair with `/setup` or `-Setup` to stop before building. |
-| `/clean` / `-Clean` | Remove root build output and `build/tmp/`, not the game tree, download cache or installed sysroots. |
+| `/setup` | Prepare the devkits, dependencies and game data without compiling. |
+| `/check` | Verify what is installed; neither fetch nor build. |
+| `/force` | Reinstall kits and dependency trees even if they exist. A verified download cache can still be reused. Pair with `/setup` to stop before building. |
+| `/clean` | Remove root build output and `build/tmp/`, not the game tree, download cache or installed sysroots. |
 
 The script installs the MinGW kits under `C:\x86devkit` and `C:\w64devkit` by default (`X86DEVKIT_DIR` and `W64DEVKIT_DIR` override them). It verifies the pinned kit and dependency downloads, unpacks `build/sysroots/win32-sysroot` and `build/sysroots/win64-sysroot`, builds with the selected kit, and copies the stripped executable into `install/`. No MSYS2 is required. SDL2, SDL2_mixer, SDL2_ttf and their dependencies link statically; the executables still use Windows system DLLs.
 
@@ -63,7 +51,7 @@ make SHELL=C:/x86devkit/bin/sh.exe -j8 DEBUG=1
 make SHELL=C:/x86devkit/bin/sh.exe DEBUG=1 install
 ```
 
-Use the w64devkit `PATH` and `SHELL` for Win64. Omit `DEBUG=1` for release; debug builds use a separate `-debug` directory and executable name. The root Windows launchers target release; use Make for Windows debug builds. The Makefile finds the default dependency trees automatically; set `WINSYSROOT=<dir>` to use another one. If pkg-config can't find packages, check the compiler triple, the sysroot for that architecture and the `.pc` files. Use `C:/...` paths for native pkg-config, not `/c/...`. `make V=1` shows the full commands.
+Use the w64devkit `PATH` and `SHELL` for Win64. Omit `DEBUG=1` for release; debug builds use a separate `-debug` directory and executable name. The root Windows `build.bat` targets release; use Make for Windows debug builds. The Makefile finds the default dependency trees automatically; set `WINSYSROOT=<dir>` to use another one. If pkg-config can't find packages, check the compiler triple, the sysroot for that architecture and the `.pc` files. Use `C:/...` paths for native pkg-config, not `/c/...`. `make V=1` shows the full commands.
 
 `make validate sffcli` builds the standalone path checker and SFF tool into the same `BUILD` directory; neither needs the engine or SDL. `make sndcli` builds the optional SND converter, which needs libsndfile's development files or `SNDCLI_CFLAGS` / `SNDCLI_LIBS` pointing at a libsndfile install (Windows: unpack the release ZIP and keep `sndfile.dll` beside the executable). See the [asset tools guide](ASSET_TOOLS.md#build) for the overrides and command-line options.
 
@@ -84,11 +72,9 @@ The standalone asset tools need no SDL or engine objects, and the engine build d
 ./build.sh --check          # check tools and packages only
 ./build.sh                 # fetch missing default game data, build and install
 ./build.sh --debug --jobs 8
-# Same debug build from PowerShell 7 on Linux:
-pwsh -File ./build.ps1 -DebugBuild -Jobs 8
 ```
 
-`--setup` (PowerShell `-Setup`) verifies prerequisites and prepares game data without building. The host compiler triple selects `linux-x64`, `linux-x86`, or `linux-arm64`. Output is `build/<target>-sdl2/mugen-<target>` and `install/mugen-<target>`; debug adds `-debug` to the output directory and binary. Missing game data does not prevent compiling the engine, but is required to run it.
+`--setup` verifies prerequisites and prepares game data without building. The host compiler triple selects `linux-x64`, `linux-x86`, or `linux-arm64`. Output is `build/<target>-sdl2/mugen-<target>` and `install/mugen-<target>`; debug adds `-debug` to the output directory and binary. Missing game data does not prevent compiling the engine, but is required to run it.
 
 To build by hand, use `make -j8`, then `make install`. `make clean` removes intermediates; `make distclean` removes the selected output tree. Native ARM64 defaults to GLES 3.0, other native Linux builds to desktop OpenGL. For GLES with 3D models, use `MUGEN_GLES=1 MUGEN_MODEL3D=1 ./build.sh` or pass the same variables to Make. See [Using 3D stages](3D_STAGES.md) for runtime settings. `build.sh` is for native builds: if you are cross-compiling from Linux, drive Make with `CROSS_COMPILE=aarch64-linux-gnu-` (including the trailing hyphen for this toolchain) and `XSYSROOT=<dir>` instead.
 
@@ -105,25 +91,15 @@ port\arm64\build.bat --setup
 port\arm64\build.bat --jobs 8
 ```
 
-**PowerShell:**
-
-```powershell
-.\build.ps1 -Setup
-.\port\arm64\build.ps1 -Setup
-.\port\arm64\build.ps1 -Jobs 8
-```
-
-The root setup supplies the host devkit's Make and shell; the port uses its own cross-compiler and verifies `build/sysroots/arm64-sysroot`. Use `--check-tools` / `-CheckTools` to check setup. The output is `build/linux-arm64-aarch64-none-linux-gnu-sdl2/mugen-linux-arm64`; `--debug` / `-Debug` uses a separate debug directory and binary. GLES and 3D models are on by default. `--no-model3d` / `-NoModel3d` disables models; `--no-video` skips the default WebM support.
+The root setup supplies the host devkit's Make and shell; the port uses its own cross-compiler and verifies `build/sysroots/arm64-sysroot`. Use `--check-tools` to check setup. The output is `build/linux-arm64-aarch64-none-linux-gnu-sdl2/mugen-linux-arm64`; `--debug` uses a separate debug directory and binary. GLES and 3D models are on by default. `--no-model3d` disables models; `--no-video` skips the default WebM support.
 
 The ARM64 sysroot is a published dependency tree, not the compiler's glibc sysroot. It supplies shared SDL libraries, headers, relocatable pkg-config metadata and link-only dependency libraries under `usr/lib/rpath/`. The target still needs the matching runtime libraries. Do not merge an arbitrary distribution root into the cross-toolchain or assume a successful link proves glibc compatibility. See the [ARM64 port README](../port/arm64/README.md#the-dependency-tree) for sysroot overrides and inspection.
 
-To build and upload the binary to an existing game tree, use `port\arm64\build.bat --upload --device ark@192.168.7.2` or `.\port\arm64\build.ps1 -Upload -Device ark@192.168.7.2`. The script uses tar over SSH rather than SFTP and normally keeps the previous binary as `.prev`. Check `ldd ./mugen-linux-arm64` on the device before launching it from the game directory. See [ARM64 upload options](../port/arm64/README.md#uploading-to-the-device) and [device testing](#arm64-device-testing).
+To build and upload the binary to an existing game tree, use `port\arm64\build.bat --upload --device ark@192.168.7.2`. The script uses tar over SSH rather than SFTP and normally keeps the previous binary as `.prev`. Check `ldd ./mugen-linux-arm64` on the device before launching it from the game directory. See [ARM64 upload options](../port/arm64/README.md#uploading-to-the-device) and [device testing](#arm64-device-testing).
 
 ## Android
 
 The Windows port scripts bootstrap the JDK, SDK/NDK and native dependency prefixes, then run Gradle and CMake. The root Makefile does not build the APK. Setup needs internet access on a fresh checkout; no Bash or Python is required for the default workflow.
-
-**Command Prompt:**
 
 ```bat
 port\android\build.bat --setup
@@ -131,15 +107,7 @@ port\android\build.bat --check-tools
 port\android\build.bat
 ```
 
-**PowerShell:**
-
-```powershell
-.\port\android\build.ps1 -Setup
-$env:GAME_DATA_DIR = (Resolve-Path .\install).Path
-.\port\android\build.ps1 -Debug -NoAssets
-```
-
-A plain build packages assets from `install/` by default (override with `GAME_DATA_DIR`). Omit `-NoAssets` / `--no-assets` when you want to package that tree. `--setup` stops before APK packaging; `--check-tools` checks the installed toolchain without fetching. `--clean` removes generated app build/staging output, not downloaded tools. The current app packages only `arm64-v8a`; output is `build/android/mugen-android-arm64-v8a.apk` or `build/android/mugen-android-arm64-v8a-debug.apk`.
+A plain build packages assets from `install/` by default (override with `GAME_DATA_DIR`). Pass `--no-assets` when you do not want to package that tree. `--setup` stops before APK packaging; `--check-tools` checks the installed toolchain without fetching. `--clean` removes generated app build/staging output, not downloaded tools. The current app packages only `arm64-v8a`; output is `build/android/mugen-android-arm64-v8a.apk` or `build/android/mugen-android-arm64-v8a-debug.apk`.
 
 | Input | Current version / location |
 |---|---|
@@ -149,7 +117,7 @@ A plain build packages assets from `install/` by default (override with `GAME_DA
 | Gradle / Android Gradle Plugin | Wrapper 8.1.1 / plugin 8.1.1 |
 | Native SDL2 libraries | Default prefixes under `build/android/`; override with `SDL2_DEPS_DIR` and `SDL2_COMPANION_DIR` |
 
-The GLES 3.0 renderer is built by default; `--model3d` / `-Model3d` enables models, and `--no-video` disables the default WebM support. For a custom release key set `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS` (defaults to `androidkey`) and `ANDROID_KEY_PASS` (defaults to the store password). Without a keystore, the release variant falls back to debug signing. To install a built APK onto a connected test device use `adb install -r <path-to-apk>` from the SDK's platform-tools. See the [Android port README](../port/android/README.md) for custom dependency prefixes, game data staging and renderer diagnostics.
+The GLES 3.0 renderer is built by default; `--model3d` enables models, and `--no-video` disables the default WebM support. For a custom release key set `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS` (defaults to `androidkey`) and `ANDROID_KEY_PASS` (defaults to the store password). Without a keystore, the release variant falls back to debug signing. To install a built APK onto a connected test device use `adb install -r <path-to-apk>` from the SDK's platform-tools. See the [Android port README](../port/android/README.md) for custom dependency prefixes, game data staging and renderer diagnostics.
 
 For Linux host tests (not an Android device or APK test), install the native SDL2 development packages, plus CMake, then run:
 
@@ -163,26 +131,17 @@ ctest --test-dir build/android-native-tests --output-on-failure
 
 Use the Vita-specific Windows script, not the root Makefile. It verifies and installs the published VitaSDK when missing (`C:\vitasdk` by default; override with `VITASDK_DIR`), then runs the SDK's CMake and Ninja and packages the VPK.
 
-**Command Prompt:**
-
 ```bat
 port\psvita\build.bat --setup
 port\psvita\build.bat --check-tools
 port\psvita\build.bat
 ```
 
-**PowerShell:**
-
-```powershell
-.\port\psvita\build.ps1 -Setup
-.\port\psvita\build.ps1 -Debug
-```
-
-Output: `build/psvita/mugen-psvita.vpk` by default, with the corresponding `.self`; debug adds `-debug` to the names. The default VPK packages game data; `--data DIR` selects another tree and `--no-data` / `-NoData` packages the engine without it. The basic 3D model profile is on by default; `--no-model3d` disables it. OpenGL via vitaGL needs `libshacccg.suprx`; the port bundles it by default. Copy the VPK to the Vita and install it in VitaShell. See [Vita installation and verification](../port/psvita/README.md#installing) for device paths, package checks and game-data handling.
+Output: `build/psvita/mugen-psvita.vpk` by default, with the corresponding `.self`; debug adds `-debug` to the names. The default VPK packages game data; `--data DIR` selects another tree and `--no-data` packages the engine without it. The basic 3D model profile is on by default; `--no-model3d` disables it. OpenGL via vitaGL needs `libshacccg.suprx`; the port bundles it by default. Copy the VPK to the Vita and install it in VitaShell. See [Vita installation and verification](../port/psvita/README.md#installing) for device paths, package checks and game-data handling.
 
 ## Optional features
 
-The Windows, Linux, ARM64, Android and PS Vita build scripts accept `--model3d` / `--no-model3d`, `--no-shaderset` and `--no-video`. Model defaults are unchanged (for example, Android models are still opt-in). These switches can be combined, e.g. `./build.sh --no-model3d --no-shaderset --no-video` or `build.bat /build32 --no-model3d --no-shaderset --no-video`. Port PowerShell wrappers also accept `-Model3d`, `-NoModel3d`, `-NoShaderSet` and `-NoVideo`.
+The Windows (`build.bat`) and Linux (`build.sh`) scripts compile models, custom sprite sets and WebM backgrounds in by default; `--no-model3d`, `--no-shaderset` and `--no-video` turn any of them off. `--model3d` is still accepted as an explicit enable (it matches the default, so existing commands keep working). `--lite` turns all three off at once, the same as `--no-model3d --no-shaderset --no-video`, for a smaller, faster build. These switches can be combined, e.g. `./build.sh --no-model3d --no-shaderset --no-video`, `./build.sh --lite` or `build.bat /build32 --no-model3d --no-shaderset --no-video`. The ARM64 and PS Vita scripts also default models on and accept `--model3d` / `--no-model3d`, `--no-shaderset` and `--no-video`; the Android script keeps models opt-in (`--model3d`).
 
 For direct Make builds use `MUGEN_MODEL3D=0` and `MUGEN_SHADERSET=0`; for CMake use `-DMUGEN_MODEL3D=OFF` and `-DMUGEN_SHADERSET=OFF`. Direct Android Gradle builds use `-PmugenModel3d=OFF` and `-PmugenShaderSet=OFF`.
 
@@ -190,10 +149,12 @@ For direct Make builds use `MUGEN_MODEL3D=0` and `MUGEN_SHADERSET=0`; for CMake 
 
 ## WebM video backgrounds
 
-Windows (32- and 64-bit), Linux (including ARM64), Android and PS Vita builds enable WebM by default. The build compiles the pinned FFmpeg source with local-file VP8/VP9 decoding only. The build scripts initialize the submodule if needed. Before running Make, CMake or Gradle directly, run:
+Windows (32- and 64-bit), Linux (including ARM64), Android and PS Vita builds enable WebM by default. The build compiles the pinned FFmpeg source with local-file VP8/VP9 decoding only.
+
+The FFmpeg 7.1.5 source is **downloaded**, not a git submodule: `tools/fetch_ffmpeg.sh` fetches the official release archive from ffmpeg.org into `third_party/ffmpeg-7.1.5/`, verifies a pinned SHA-256 and unpacks it, caching the archive in `build/downloads/`. This is what lets a zip checkout — no `.git`, so no submodules — build WebM. Every build entry point fetches it on demand; to do it yourself before running Make, CMake or Gradle directly:
 
 ```sh
-git submodule update --init --depth 1 third_party/ffmpeg-7.1.5
+sh tools/fetch_ffmpeg.sh
 ```
 
 FFmpeg needs a host POSIX shell and GNU Make, including with Ninja-based Android and Vita builds. On Windows put a supported devkit's `bin` directory on `PATH`; for Android, the root `build.bat /setup` can install the kit. The engine does not require a system FFmpeg install or FFmpeg runtime DLLs. Distributions of the statically linked binaries must follow [FFmpeg's LGPL requirements](https://ffmpeg.org/legal.html).
@@ -210,6 +171,8 @@ loop = 1
 ```
 
 Video plays silently and fits the render target while preserving its aspect ratio. OpenGL uses a texture; System and OpenGLScreen use the software sprite path. Use low-resolution clips on handhelds. `make check-webm` exercises decoding, reset, looping and software drawing with synthetic VP8/VP9 clips; the test additionally needs the `ffmpeg` command with libvpx encoders.
+
+`path` is resolved against the directory of the file that names it, like `spr` and every other asset key — the working directory is not searched. A clip kept in `video/` needs `path = ../video/backdrop.webm`; there is no `video/` search path. A layer whose file is missing or cannot be decoded logs the resolved path before the stage or storyboard load fails.
 
 ## Verify a build
 
