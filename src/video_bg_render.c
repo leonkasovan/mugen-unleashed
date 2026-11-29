@@ -19,14 +19,50 @@ int VideoBgLayer_IsType(const char *type)
     return type && Str_StartsWithI(type, "video") && strlen(type) == 5;
 }
 
+/*
+ * Port addition: give FFmpeg and File_Exists the same string.
+ *
+ * A DEF may spell an asset path with Windows separators ("video\intro.webm").
+ * Compat_Fopen translates those for POSIX, so File_Exists finds the file, but
+ * VideoBg_Open hands the path to FFmpeg verbatim -- and FFmpeg on POSIX treats
+ * '\' as an ordinary filename character, so the file it cannot open is one the
+ * check just reported as present (a real file misreported as undecodable).
+ * Normalising once here keeps the open, the diagnostic and the platform file
+ * API in agreement. Windows keeps its native form: FFmpeg accepts both there,
+ * and this leaves the reference build byte-for-byte unchanged.
+ */
+static void VideoBg_NormalizePath(char *path)
+{
+#ifndef _WIN32
+    for (; *path != '\0'; ++path) {
+        if (*path == '\\') {
+            *path = '/';
+        }
+    }
+#else
+    (void)path;
+#endif
+}
+
 struct VideoBgLayer *VideoBgLayer_Open(Ini *ini, const char *dir)
 {
     const char *file = Ini_GetValue(ini, "path");
     const char *loop = Ini_GetValue(ini, "loop");
     char path[0x208];
-    if (!file || !*file || strlen(file) + strlen(dir) + 2 > sizeof(path))
+    if (file == NULL) {
+        Log_Printf("  Video background without a path (needs \"path = <file>.webm\")\n");
         return NULL;
+    }
+    if (*file == '\0') {
+        Log_Printf("  Video background with an empty path\n");
+        return NULL;
+    }
+    if (strlen(file) + strlen(dir) + 2 > sizeof(path)) {
+        Log_Printf("  Video background path too long: %s\n", file);
+        return NULL;
+    }
     Path_Join(file, dir, path);
+    VideoBg_NormalizePath(path);
     struct VideoBgLayer *layer = calloc(1, sizeof(*layer));
     if (!layer)
         return NULL;
@@ -37,7 +73,26 @@ struct VideoBgLayer *VideoBgLayer_Open(Ini *ini, const char *dir)
     sprite.format = SPRITE_FORMAT_TEXTURE;
     sprite.pal_index = -1;
     sprite.scale_x = sprite.scale_y = 1;
-    if (!layer->video || !layer->set || !SpriteSet_AddSprite(layer->set, &sprite, 0, 0)) {
+    if (!layer->video) {
+        /*
+         * Port addition: say why. A stage or storyboard with an unreadable
+         * video layer used to fail the whole file load with only "Loading
+         * BG..." in mugen.log; the one explanation went to MatchLog_Printf,
+         * which writes to the match log (-log) and that is never opened here.
+         * `path` is resolved against the DEF's own directory, so a clip
+         * sitting in video/ needs "path = ../video/<name>.webm".
+         */
+        if (File_Exists(path)) {
+            Log_Printf("  Video background %s: cannot decode (WebM VP8/VP9 expected)\n", path);
+        } else {
+            Log_Printf("  Video background %s not found (path is relative to the file that names it)\n", path);
+        }
+        VideoBgLayer_Close(layer);
+        return NULL;
+    }
+    if (!layer->set || !SpriteSet_AddSprite(layer->set, &sprite, 0, 0)) {
+        /* Distinct from a decode failure: the clip opened, the draw sprite did not. */
+        Log_Printf("  Video background %s: cannot allocate the draw sprite\n", path);
         VideoBgLayer_Close(layer);
         return NULL;
     }

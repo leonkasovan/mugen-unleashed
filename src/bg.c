@@ -366,7 +366,7 @@ Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Ani
         if (type == BG_TYPE_VIDEO) {
             e->video = VideoBgLayer_Open(ini, dir);
             if (!e->video) {
-                MatchLog_Printf(3, "Cannot open video background %s (requires OpenGL and a decodable WebM)\n", header);
+                MatchLog_Printf(3, "Cannot open video background %s (needs a decodable WebM; the reason is in mugen.log)\n", header);
                 Bg_Free(bg);
                 return NULL;
             }
