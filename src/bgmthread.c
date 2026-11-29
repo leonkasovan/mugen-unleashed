@@ -1098,11 +1098,14 @@ BgmSettings *BgmSettings_New(void)
 /* 0x0048A820: plugin callback; the value of key (case-sensitive), or NULL. */
 const char *BgmSettings_Get(const BgmSettings *s, const char *key)
 {
-    const DynArray *keys = s->keys;
-    int count = keys->count;
+    const DynArray *keys;
     int i;
 
-    for (i = 0; i < count; i++) {
+    if (s == NULL) {
+        return NULL;
+    }
+    keys = s->keys;
+    for (i = 0; i < keys->count; i++) {
         if (strcmp(((char **)keys->data)[i], key) == 0) {
             return ((char **)s->values->data)[i];
         }
@@ -1184,4 +1187,17 @@ void BgmSettings_Clear(BgmSettings *s)
     }
     s->keys->count = 0;
     s->values->count = 0;
+}
+
+/* Port addition: free the built-in mixer settings, if supplied. */
+void BgmSettings_Free(BgmSettings *s)
+{
+    if (s != NULL) {
+        BgmSettings_Clear(s);
+        free(s->keys->data);
+        free(s->keys);
+        free(s->values->data);
+        free(s->values);
+        free(s);
+    }
 }

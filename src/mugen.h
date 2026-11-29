@@ -4,6 +4,14 @@
 #ifndef MUGEN_H
 #define MUGEN_H
 
+/* Build systems pass numeric feature flags. Standalone harnesses default on. */
+#ifndef MUGEN_ZSS
+#define MUGEN_ZSS 1
+#endif
+#ifndef MUGEN_SHADERSET
+#define MUGEN_SHADERSET 1
+#endif
+
 /*
  * Windows-only declarations. On other platforms compat_linux.h supplies the
  * MSVC keywords, Windows type names and the few Win32 calls that have a
@@ -109,11 +117,6 @@
 #include "sdl2surface.h"
 #ifndef ANDROID_PORT
 #include "sdl2video.h"
-#endif
-
-/* SDL2_mixer's native codecs can be disabled for a deliberately limited kit. */
-#ifndef MUGEN_NO_SDLMIX_NATIVE_CODECS
-#define MUGEN_SDLMIX_NATIVE_CODECS 1
 #endif
 
 #include "crt.h"

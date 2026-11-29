@@ -6,7 +6,6 @@
 
 /* ---- global variables ---- */
 extern BgmSubsystem g_bgmSdlmixSubsystem; /* 0x004f17a0 */
-extern BgmSubsystem g_bgmMpg123Subsystem; /* 0x004f1818 */
 extern const ResamplerVtbl g_resamplerVtbl; /* 0x004f1890 */
 extern SpriteEncodeFn g_spriteEncoders[14]; /* 0x004f19e0 (+1 slot for format 13 LZ4) */
 extern SpriteDecodeFn g_spriteDecoders[14]; /* 0x004f1a14 (+1 slot for format 13 LZ4) */
@@ -18,7 +17,6 @@ extern TriggerConstInfo g_triggerConsts[88]; /* 0x004f1aa8 */
 extern const KeybindName g_keybindNames[105]; /* 0x004f24d0 */
 extern const char * g_glDetectVertexShader; /* 0x00500050 */
 extern const char * g_sdlmixErrors[5]; /* 0x0050005c */
-extern const char * g_mpg123Errors[7]; /* 0x00500070 */
 extern float g_glOffsetX; /* 0x00500094 */
 extern float g_glOffsetY; /* 0x00500098 */
 extern float g_glPalOffset; /* 0x005000a0 */
@@ -239,8 +237,6 @@ extern AudioFormat g_bgmFormat; /* 0x005038a0 */
 extern int g_bgmChunk; /* 0x005038b0 */
 extern int g_bgmBackgroundMode; /* 0x005038b4 */
 extern Resampler * g_bgmResampler; /* 0x005038b8 */
-extern DynArray * g_bgmSubsystems; /* 0x005038bc */
-extern DynArray * g_bgmExtensions; /* 0x005038c0 */
 extern int g_padsChanged; /* 0x005038c4 */
 extern int g_padQueue[INPUT_RING_SIZE]; /* 0x005038c8 */
 extern int g_padQueueRead; /* 0x00503cc8 */
@@ -269,34 +265,6 @@ extern unsigned int g_bgmPauseFlags; /* 0x00503eb8 */
 extern int g_bgmEventCount; /* 0x00503ebc */
 extern BgmEvent g_bgmEvents[BGM_EVENT_QUEUE_SIZE]; /* 0x00503ec0 */
 extern int g_bgmHooked; /* 0x00503f80 */
-extern Mpg123InfoFn g_mpg123_info; /* 0x00503f84 */
-extern Mpg123HandleIntFn g_mpg123_open_feed; /* 0x00503f88 */
-extern void * g_mpg123_current_decoder; /* 0x00503f8c */
-extern int g_mpg123Initialized; /* 0x00503f90 */
-extern void * g_mpg123_getvolume; /* 0x00503f94 */
-extern Mpg123FormatFn g_mpg123_format; /* 0x00503f98 */
-extern Mpg123HandleIntFn g_mpg123_format_none; /* 0x00503f9c */
-extern Mpg123ParamFn g_mpg123_param; /* 0x00503fa0 */
-extern HMODULE g_mpg123Lib; /* 0x00503fa4 */
-extern Mpg123ReadFn g_mpg123_read; /* 0x00503fa8 */
-extern Mpg123VolumeFn g_mpg123_volume; /* 0x00503fac */
-extern Mpg123NewFn g_mpg123_new; /* 0x00503fb0 */
-extern int g_mpg123Ntom; /* 0x00503fb4 */
-extern Mpg123PlainStrErrorFn g_mpg123_plain_strerror; /* 0x00503fb8 */
-extern Mpg123HandleFn g_mpg123_delete; /* 0x00503fbc */
-extern void * g_mpg123_getparam; /* 0x00503fc0 */
-extern Mpg123FeedSeekFn g_mpg123_feedseek; /* 0x00503fc4 */
-extern unsigned int g_mpg123ReadBufferSize; /* 0x00503fc8 */
-extern Mpg123HandleIntFn g_mpg123_close; /* 0x00503fcc */
-extern double g_mpg123Volume; /* 0x00503fd0 */
-extern Mpg123InitFn g_mpg123_init; /* 0x00503fd8 */
-extern Mpg123FeedFn g_mpg123_feed; /* 0x00503fdc */
-extern Mpg123GetFormatFn g_mpg123_getformat; /* 0x00503fe0 */
-extern Mpg123StrErrorFn g_mpg123_strerror; /* 0x00503fe4 */
-extern AudioFormat g_mpg123Format; /* 0x00503fe8 */
-extern Mpg123ExitFn g_mpg123_exit; /* 0x00503ff8 */
-extern void * g_mpg123_getstate; /* 0x00503ffc */
-extern char g_mpg123Decoder[0x40]; /* 0x00504000 */
 extern SdlmixInstance * g_sdlmixInstance; /* 0x00504040 */
 extern BgmHostCallbacks g_sdlmixHost; /* 0x00504044 */
 extern AudioFormat g_sdlmixFormat; /* 0x00504050 */
@@ -435,7 +403,6 @@ extern float g_glRgbaOffsetY; /* 0x00504af4 */
 extern int g_glIndexMode; /* 0x00504af8 */
 extern int g_glBoundFramebuffer; /* 0x00504afc */
 extern unsigned int g_glFramebuffer; /* 0x00504b00 */
-extern int g_mpg123Rva; /* 0x00504b04 */
 extern long long g_timerFrequency; /* 0x00504b28 */
 extern int g_frameRate; /* 0x00504b30 */
 extern int g_timerTicksPerSecond; /* 0x00504b34 */
@@ -1535,18 +1502,12 @@ void __cdecl Gfx_LogRenderer(int requested, int effective, int directx);
 /* 0x0046f520 */ struct Mix_Chunk *__cdecl Snd_DecodeWavSDL(Stream *s, int *status);
 /* 0x0046f620 */ Snd *__cdecl Snd_Parse(Stream *s, int *status);
 /* 0x0046f860 */ Stream *__cdecl Snd_RepairWav(Stream *s);
-/* 0x0046fb50 */ void __cdecl Bgm_FreeSubsystems(void);
-/* 0x0046fbb0 */ int __cdecl Bgm_RegisterSubsystem(const BgmSubsystem *sub);
-/* Port addition: the version/duplicate checks alone, so Bgm_Init can reject a plugin
- * before calling its extensions()/init() callbacks. */
-int __cdecl Bgm_ValidateSubsystem(const BgmSubsystem *sub);
-/* 0x0046fc80 */ void __cdecl BgmPlugins_Free(DynArray *plugins);
-/* 0x0046fd30 */ DynArray *__cdecl BgmPlugins_Load(Ini *ini);
+/* 0x0046fd30 */ BgmSettings *__cdecl BgmSettings_Load(Ini *ini);
 /* 0x00470130 */ int __cdecl Bgm_ExtensionInList(const char *ext, const char *list);
 /* 0x00470200 */ const char *__cdecl Bgm_GetExtension(const char *path);
 /* 0x00470240 */ void __cdecl Bgm_GetLoopInfo(const BgmInfo *info, int *loop);
 /* 0x00470270 */ const BgmSubsystem *__cdecl Bgm_FindSubsystem(const char *path);
-/* 0x00470310 */ int __cdecl Bgm_Init(DynArray *plugins, int resample_method, int resample_quality, double volume);
+/* 0x00470310 */ int __cdecl Bgm_Init(const BgmSettings *settings, int resample_method, int resample_quality, double volume);
 /* 0x00470740 */ void __cdecl Bgm_Deinit(void);
 /* 0x004707f0 */ double __cdecl Bgm_ScaleVolume(double volume);
 /* 0x00470820 */ void __cdecl Bgm_SetVolume(double volume);
@@ -1856,38 +1817,8 @@ void __cdecl Gl_SetPalFxSuppressed(int on);
 /* 0x0048a820 */ const char *__cdecl BgmSettings_Get(const BgmSettings *s, const char *key);
 /* 0x0048a890 */ int __cdecl BgmSettings_Set(BgmSettings *s, const char *key, const char *value);
 /* 0x0048ab10 */ void __cdecl BgmSettings_Clear(BgmSettings *s);
-/* 0x0048ab60 */ int __cdecl Mpg123_LoadSymbols(void);
+void __cdecl BgmSettings_Free(BgmSettings *s); /* port addition */
 /* 0x0048add0 */ unsigned int __cdecl Bgm_BuiltinVersion(void);
-/* 0x0048ade0 */ const char *__cdecl Mpg123_Extensions(void);
-/* 0x0048adf0 */ int __cdecl Mpg123_SetupFormat(void *mh);
-/* 0x0048ae80 */ int __cdecl Mpg123_NewHandle(Mpg123Instance *inst);
-/* 0x0048aee0 */ void *__cdecl Mpg123_Create(void);
-/* 0x0048af30 */ void __cdecl Mpg123_Destroy(void *instance);
-/* 0x0048af80 */ int __cdecl Mpg123_FeedRead(Mpg123Instance *inst, void *buf, unsigned int size, unsigned int *got);
-/* 0x0048b070 */ int __cdecl Mpg123_Init(const BgmPluginConfig *config, const BgmHostCallbacks *host, BgmSettingFn get_setting);
-/* 0x0048b230 */ void __cdecl Mpg123_Deinit(void);
-/* 0x0048b260 */ void __cdecl Mpg123_SetLoop(Mpg123Instance *inst, int start, int end);
-/* 0x0048b320 */ int __cdecl Mpg123_GetFormatOf(void *instance, AudioFormat *format);
-/* 0x0048b340 */ int __cdecl Mpg123_GetFormat(AudioFormat *out, const Mpg123Instance *inst);
-/* 0x0048b3c0 */ int __cdecl Mpg123_UpdateFormat(Mpg123Instance *inst);
-/* 0x0048b440 */ int __cdecl Mpg123_Open(void *instance, const BgmPluginIo *io, BgmInfo *info, BgmOpenResult *out);
-/* 0x0048b540 */ int __cdecl Mpg123_Close(void *instance);
-/* 0x0048b580 */ int __cdecl Mpg123_Start(void *instance);
-/* 0x0048b5b0 */ int __cdecl Mpg123_Stop(void *instance);
-/* 0x0048b5d0 */ int __cdecl Mpg123_Rewind(void *instance);
-/* 0x0048b5e0 */ int __cdecl Mpg123_FeedSeek(Mpg123Instance *inst, int frame);
-/* 0x0048b610 */ int __cdecl Mpg123_Seek(void *instance, int pos);
-/* 0x0048b680 */ int __cdecl Mpg123_IsPlaying(void *instance);
-/* 0x0048b690 */ double __cdecl Mpg123_GetVolume(void *instance);
-/* 0x0048b6a0 */ int __cdecl Mpg123_SetVolume(void *instance, double volume);
-/* 0x0048b700 */ int __cdecl Mpg123_GetLoopFlag(void *instance);
-/* 0x0048b710 */ int __cdecl Mpg123_SetLoopFlag(void *instance, int loop);
-/* 0x0048b730 */ int __cdecl Mpg123_SetLoopPoints(void *instance, int start, int end);
-/* 0x0048b760 */ int __cdecl Mpg123_GetLoopPoints(void *instance, int *start, int *end);
-/* 0x0048b790 */ void __cdecl Mpg123_Silence(int format, void *dst, unsigned int size);
-/* 0x0048b7c0 */ int __cdecl Mpg123_Read(void *instance, void *buf, unsigned int size, unsigned int *got, int *event);
-/* 0x0048ba10 */ void __cdecl Mpg123_SetEndCallback(void *instance, BgmEndFn fn, void *arg);
-/* 0x0048ba30 */ const char *__cdecl Mpg123_StrError(void *instance, int err);
 /* 0x0048ba70 */ const char *__cdecl Sdlmix_Extensions(void);
 /* 0x0048ba80 */ int __cdecl Sdlmix_Classify(const char *ext);
 /* 0x0048bc60 */ int __cdecl Sdlmix_Init(const BgmPluginConfig *config, const BgmHostCallbacks *host, BgmSettingFn get_setting);

@@ -139,11 +139,24 @@ port\psvita\build.bat
 
 Output: `build/psvita/mugen-psvita.vpk` by default, with the corresponding `.self`; debug adds `-debug` to the names. The default VPK packages game data; `--data DIR` selects another tree and `--no-data` packages the engine without it. The basic 3D model profile is on by default; `--no-model3d` disables it. OpenGL via vitaGL needs `libshacccg.suprx`; the port bundles it by default. Copy the VPK to the Vita and install it in VitaShell. See [Vita installation and verification](../port/psvita/README.md#installing) for device paths, package checks and game-data handling.
 
+## Background music
+
+All targets decode background music through SDL2_mixer. Existing `[Music]`
+blocks for `mpg123`, `vorbisplug`, or any other external plugin are ignored;
+no plugin library is loaded. The first `plugin = sdlmix` block still supplies
+settings outside Android. If that block is absent, playback uses the defaults.
+Android always uses its defaults and advertises only WAV, MP3 and Ogg Vorbis.
+MIDI and tracker support elsewhere depends on the SDL2_mixer build. Legacy
+ReplayGain settings and sample-accurate loop points are no longer applied;
+looping repeats the whole track.
+
 ## Optional features
 
-The Windows (`build.bat`) and Linux (`build.sh`) scripts compile models, custom sprite sets and WebM backgrounds in by default; `--no-model3d`, `--no-shaderset` and `--no-video` turn any of them off. `--model3d` is still accepted as an explicit enable (it matches the default, so existing commands keep working). `--lite` turns all three off at once, the same as `--no-model3d --no-shaderset --no-video`, for a smaller, faster build. These switches can be combined, e.g. `./build.sh --no-model3d --no-shaderset --no-video`, `./build.sh --lite` or `build.bat /build32 --no-model3d --no-shaderset --no-video`. The ARM64 and PS Vita scripts also default models on and accept `--model3d` / `--no-model3d`, `--no-shaderset` and `--no-video`; the Android script keeps models opt-in (`--model3d`).
+The Windows (`build.bat`) and Linux (`build.sh`) scripts compile models, custom sprite sets, WebM backgrounds and ZSS scripting in by default; `--no-model3d`, `--no-shaderset`, `--no-video` and `--no-zss` turn any of them off. `--model3d` is still accepted as an explicit enable (it matches the default, so existing commands keep working). `--lite` turns all three off at once, the same as `--no-model3d --no-shaderset --no-video`, for a smaller, faster build. These switches can be combined, e.g. `./build.sh --no-model3d --no-shaderset --no-video`, `./build.sh --lite` or `build.bat /build32 --no-model3d --no-shaderset --no-video`. The ARM64 and PS Vita scripts also default models on and accept `--model3d` / `--no-model3d`, `--no-shaderset` and `--no-video`; the Android script keeps models opt-in (`--model3d`). All three accept `--zss` / `--no-zss`.
 
 For direct Make builds use `MUGEN_MODEL3D=0` and `MUGEN_SHADERSET=0`; for CMake use `-DMUGEN_MODEL3D=OFF` and `-DMUGEN_SHADERSET=OFF`. Direct Android Gradle builds use `-PmugenModel3d=OFF` and `-PmugenShaderSet=OFF`.
+
+ZSS scripting is compiled in by default on every target. `--no-zss` turns it off, and `--zss` is accepted as an explicit enable (it matches the default). `--lite` does **not** disable it — that flag is about renderer size, and a build without ZSS cannot load a `.zss` character. Direct builds use `make MUGEN_ZSS=0`, `-DMUGEN_ZSS=OFF` for CMake, or `-PmugenZss=OFF` for Android Gradle. A disabled build rejects a character whose DEF names a `.zss` file in `st`, `st0`-`st9` or `stcommon`, printing `ZSS scripting is not enabled in this build` and the path; it does not fall back to running the character's CNS, because the states that file holds are simply absent. Rebuild without `--no-zss` to play such a character. See [ZSS scripting](ZSS_SCRIPTING.md).
 
 `--no-shaderset` omits custom sprite effects, not the renderer's built-in shaders. To compare with and without pack effects using the same executable, set `[Video] ShaderSet = 0` in `data/mugen.cfg` and restart. See [ShaderSet](SHADERSET.md).
 

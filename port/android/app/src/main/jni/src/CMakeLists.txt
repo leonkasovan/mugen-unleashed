@@ -35,11 +35,19 @@ option(MUGEN_GLES "Opt-in GLES 3.0 sprite renderer" OFF)
 option(MUGEN_MODEL3D "Opt-in GLES glTF model renderer (device qualification required)" OFF)
 option(MUGEN_VIDEO_BG "WebM video backgrounds" ON)
 option(MUGEN_SHADERSET "Custom ShaderSet sprite effects" ON)
+option(MUGEN_ZSS "ZSS scripting (structured Ikemen states)" ON)
 if(MUGEN_MODEL3D AND NOT MUGEN_GLES)
     message(FATAL_ERROR "MUGEN_MODEL3D requires MUGEN_GLES=ON on Android")
 endif()
 file(GLOB MUGEN_ENGINE_SOURCES CONFIGURE_DEPENDS "${MUGEN_ROOT}/src/*.c")
 list(FILTER MUGEN_ENGINE_SOURCES EXCLUDE REGEX ".*/(platform_main_win32|glrender|gldetect|sdl2video)\\.c$")
+if(NOT MUGEN_ZSS)
+    file(GLOB MUGEN_ZSS_SOURCES "${MUGEN_ROOT}/src/zss_*.c")
+    # zss_*.c also matches zss_stub.c, which must stay in the build.
+    list(FILTER MUGEN_ZSS_SOURCES EXCLUDE REGEX ".*/zss_stub\\.c$")
+    list(REMOVE_ITEM MUGEN_ENGINE_SOURCES ${MUGEN_ZSS_SOURCES}
+         "${MUGEN_ROOT}/src/scriptparams.c")
+endif()
 if(MUGEN_GLES)
     list(APPEND MUGEN_ENGINE_SOURCES "${MUGEN_ROOT}/third_party/glad-es-3.0/glad.c")
 endif()
@@ -163,9 +171,9 @@ if(MUGEN_MODEL3D)
 endif()
 
 target_include_directories(main PRIVATE ${ANDROID_INCLUDES})
-if(NOT MUGEN_SHADERSET)
-    target_compile_definitions(main PRIVATE MUGEN_NO_SHADERSET)
-endif()
+target_compile_definitions(main PRIVATE
+    MUGEN_SHADERSET=$<BOOL:${MUGEN_SHADERSET}>
+    MUGEN_ZSS=$<BOOL:${MUGEN_ZSS}>)
 
 # ---------------------------------------------------------------------------
 # Compile definitions: Android identity is independent of the Vita port and
@@ -189,7 +197,7 @@ if(MUGEN_GLES)
     # staged into the APK's data/gles/; src/gles_render.c reads the literals.
     include("${MUGEN_ROOT}/port/cmake/Model3D.cmake")
     mugen_enable_sprite_shaders(main "${MUGEN_ROOT}" gles)
-    message(STATUS "GLES 3.0 sprite renderer enabled; model3d=${MUGEN_MODEL3D}")
+    message(STATUS "GLES 3.0 sprite renderer enabled; model3d=${MUGEN_MODEL3D}; zss=${MUGEN_ZSS}")
 endif()
 if(MUGEN_VIDEO_BG AND NOT ffmpegDepsDir)
     include("${MUGEN_ROOT}/port/cmake/WebM.cmake")

@@ -49,6 +49,7 @@
 #   make BUILD=build/mingw-debug DEBUG=1  unoptimised build with debug info
 #   make MUGEN_GLES=0                     force the desktop-GL renderer on a
 #                                         Linux GLES target (see below)
+#   make MUGEN_ZSS=0                      build the engine without ZSS scripting
 #   make CROSS_COMPILE=aarch64-none-linux-gnu- XSYSROOT=build/sysroots/arm64-sysroot
 #                                         cross-compile the Linux target with a
 #                                         foreign toolchain + dependency tree;
@@ -735,9 +736,31 @@ ifneq ($(filter-out 0 1,$(MUGEN_SHADERSET)),)
   $(error MUGEN_SHADERSET must be 0 or 1)
 endif
 ifeq ($(MUGEN_SHADERSET),0)
-  ENGINE_DEFS += -DMUGEN_NO_SHADERSET
+  ENGINE_DEFS += -DMUGEN_SHADERSET=0
+else
+  ENGINE_DEFS += -DMUGEN_SHADERSET=1
 endif
 CONFIG_ID += shaderset=$(MUGEN_SHADERSET)
+
+# ZSS scripting (the structured Ikemen state language) is compiled in by
+# default. MUGEN_ZSS=0 removes the eight zss_*.c units and the script-parameter
+# adapter, and src/zss_stub.c supplies the symbols the other modules still call.
+MUGEN_ZSS ?= 1
+ifneq ($(filter-out 0 1,$(MUGEN_ZSS)),)
+  $(error MUGEN_ZSS must be 0 or 1)
+endif
+# Only an explicit 0 disables it, like MUGEN_SHADERSET: an empty value (which
+# passes the check above) keeps the default rather than silently building
+# without ZSS.
+ifeq ($(MUGEN_ZSS),0)
+  ENGINE_DEFS += -DMUGEN_ZSS=0
+  # zss_*.c would also match zss_stub.c, which must stay in the build.
+  ZSS_EXCLUDE_SRCS := $(filter-out $(SRC_DIR)/zss_stub.c,$(wildcard $(SRC_DIR)/zss_*.c)) \
+                      $(SRC_DIR)/scriptparams.c
+else
+  ENGINE_DEFS += -DMUGEN_ZSS=1
+endif
+CONFIG_ID += zss=$(MUGEN_ZSS)
 
 # SANITIZE=address (or undefined,thread) instruments the engine and links the
 # runtime. Used while bringing up a new platform; not for shipping builds.
@@ -886,8 +909,9 @@ endif
 # for the engine's chunk-size contract, implemented over stock SDL2_mixer.
 #
 # ENGINE_EXCLUDE_SRCS removes the desktop renderer under MUGEN_GLES (see the
-# GLES backend block above); it is empty for every other build.
-ENGINE_SRCS := $(filter-out $(ENGINE_EXCLUDE_SRCS),$(wildcard $(SRC_DIR)/*.c))
+# GLES backend block above); it is empty for every other build. ZSS_EXCLUDE_SRCS
+# removes the ZSS units under MUGEN_ZSS=0.
+ENGINE_SRCS := $(filter-out $(ENGINE_EXCLUDE_SRCS) $(ZSS_EXCLUDE_SRCS),$(wildcard $(SRC_DIR)/*.c))
 ENGINE_OBJS := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(ENGINE_SRCS))
 
 # Third-party static libraries built from the vendored sources.

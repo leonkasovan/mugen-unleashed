@@ -8,7 +8,7 @@
 static SpriteSet sprites;
 static int freed;
 
-#ifdef MUGEN_NO_SHADERSET
+#if !MUGEN_SHADERSET
 static int draws;
 void Sprite_Draw(SpriteSet *set, int index, const DrawParams *dp)
 {
@@ -31,7 +31,7 @@ int main(void)
     SysDrawItem item = {.anim = &anim};
     SysDrawList list = {.items = &item, .capacity = 1, .count = 1};
     SpriteShaderState effect = {.asset = 123, .time = -1};
-#ifdef MUGEN_NO_SHADERSET
+#if !MUGEN_SHADERSET
     const int enabled = 0;
     const DrawParams draw = {0};
 #else
@@ -43,7 +43,7 @@ int main(void)
     assert(SpriteShader_Get(&item) == NULL);
     SpriteShader_SetEnabled(1);
     assert(SpriteShader_Get(&item) == NULL); /* Nothing was stored while off. */
-#ifdef MUGEN_NO_SHADERSET
+#if !MUGEN_SHADERSET
     SpriteShader_Draw(&sprites, 3, &draw, &effect);
     assert(draws == 1); /* A compiled-out effect must still draw the sprite. */
 #endif

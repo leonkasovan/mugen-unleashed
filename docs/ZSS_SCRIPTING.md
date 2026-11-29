@@ -194,7 +194,7 @@ Examples of intentional limits:
 
 ## Test and troubleshoot
 
-Use a small character copy and change one loaded state at a time. Run a quick match from the game directory, for example `mugen-win32.exe -p1 example -p2 kfm`, or use the corresponding Linux binary. Read the first `ZSS file:line:column: message` error and fix it before chasing subsequent failures. Log locations are one-based. For a bounded state-body trace set `MUGEN_ZSS_TRACE=1` before launching; remove it after debugging. For values, use `DisplayToClipboard` in debug mode or `PrintToConsole` with a matching `text` format and `params` list.
+Use a small character copy and change one loaded state at a time. If the build reports `ZSS scripting is not enabled in this build`, it was made with `--no-zss` (`MUGEN_ZSS=0`) and drops every character that names a `.zss` file; rebuild without it. Run a quick match from the game directory, for example `mugen-win32.exe -p1 example -p2 kfm`, or use the corresponding Linux binary. Read the first `ZSS file:line:column: message` error and fix it before chasing subsequent failures. Log locations are one-based. For a bounded state-body trace set `MUGEN_ZSS_TRACE=1` before launching; remove it after debugging. For values, use `DisplayToClipboard` in debug mode or `PrintToConsole` with a matching `text` format and `params` list.
 
 | Symptom | First check |
 |---|---|

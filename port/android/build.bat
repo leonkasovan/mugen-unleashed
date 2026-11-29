@@ -19,6 +19,7 @@ rem    port\android\build.bat --no-video        disable WebM backgrounds (on by 
 rem    port\android\build.bat --model3d         opt-in glTF renderer
 rem    port\android\build.bat --no-model3d      disable glTF stage models (the default)
 rem    port\android\build.bat --no-shaderset    omit custom sprite effects
+rem    port\android\build.bat --zss / --no-zss   ZSS scripting (default on)
 rem
 rem  Missing tools are installed automatically. The JDK comes from Adoptium's
 rem  official metadata, the Android command-line tools from Google's repository
@@ -84,6 +85,7 @@ set "GLES=1"
 set "MODEL3D=0"
 set "SHADERSET=1"
 set "VIDEO_BG=1"
+set "ZSS=1"
 if not defined MUGEN_ACCEPT_LICENSES set "MUGEN_ACCEPT_LICENSES=1"
 set "TOOLSDIR=%PORTDIR%\tools"
 
@@ -103,6 +105,8 @@ if /I "!ARG!"=="--no-video" ( set "VIDEO_BG=0" & shift & goto parse )
 if /I "!ARG!"=="--model3d" ( set "MODEL3D=1" & shift & goto parse )
 if /I "!ARG!"=="--no-model3d" ( set "MODEL3D=0" & shift & goto parse )
 if /I "!ARG!"=="--no-shaderset" ( set "SHADERSET=0" & shift & goto parse )
+if /I "!ARG!"=="--zss" ( set "ZSS=1" & shift & goto parse )
+if /I "!ARG!"=="--no-zss" ( set "ZSS=0" & shift & goto parse )
 rem --setup installs the toolchain and the native libraries, then stops before
 rem Gradle. --download-tools does the same installation but continues to build.
 rem --check-tools validates what is present and never downloads. Nothing here
@@ -292,6 +296,7 @@ echo ==^> Building APK ^(%BUILD_TYPE%, %ANDROID_ABI%^)
 echo     GLES 3.0 renderer enabled ^(M8, experimental^)
 if "%MODEL3D%"=="1" echo     glTF stage models enabled
 if "%VIDEO_BG%"=="1" echo     WebM backgrounds enabled
+if "%ZSS%"=="0" echo     ZSS scripting disabled
 echo     %GRADLE_LAUNCHER%
 echo.
 
@@ -310,6 +315,7 @@ call "%GRADLE_LAUNCHER%" --no-daemon ^
     "-PmugenModel3d=%MODEL3D%" ^
     "-PmugenShaderSet=%SHADERSET%" ^
     "-PmugenVideoBg=%VIDEO_BG%" ^
+    "-PmugenZss=%ZSS%" ^
     "-PffmpegDepsDir=!FFMPEG_DEPS_DIR!" ^
     !GLES_PROP! %TASK%
 if errorlevel 1 set "GRADLE_RC=1"

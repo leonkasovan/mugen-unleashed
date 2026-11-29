@@ -430,7 +430,7 @@ typedef struct GameVars {
     int bit_depth;                         /* 0x12900 [Sound] BitDepth */
     int buffer_size;                       /* 0x12904 [Sound] BufferSize */
     int channels;                          /* 0x12908 [Sound] Channels */
-    DynArray *music_plugins;               /* 0x1290C [Music] plugins, BgmPluginEntry * (BgmPlugins_Load) */
+    BgmSettings *music_settings;           /* 0x1290C [Music] settings for SDL2_mixer (original plugin list slot) */
     int stereo_effects;                    /* 0x12910 [Sound] StereoEffects */
     int panning_width;                     /* 0x12914 [Sound] PanningWidth */
     int sfx_background_mode;               /* 0x12918 [Misc] SFXBackgroundMode: 0 mute, 1 play */

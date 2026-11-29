@@ -496,14 +496,14 @@ Ordering rules this depends on, each found by breaking it on the device:
   tree's options.
 
 Android BGM uses one built-in SDL2_mixer backend for **WAV, OGG/Vorbis and MP3**.
-Windows `[Music]` plugin DLL selections are replaced by that Android backend;
-the desktop configuration file is not rewritten. Native SDL2 RWops are owned
+Android uses its built-in defaults rather than reading `[Music]` settings,
+and does not rewrite the configuration file. Native SDL2 RWops are owned
 by the mixer, with the underlying Stream kept alive until playback closes.
 BGM commands retain full 64-bit pointers; synchronization uses native SDL2
 mutexes, conditions and threads. Sound effects also use SDL2_mixer.
 Tracker/MOD and MIDI are not enabled by the current companion builder and are
-not advertised by the Android music route. Custom loop-point and decoder
-behavior still need per-format device qualification.
+not advertised by the Android music route. Looping repeats the whole track;
+codec playback still needs per-format device qualification.
 
 Video resources are destroyed by `Video_Deinit` before final `SDL_Quit`.
 Only the frame boundary uploads/presents; dirty marking does not present,

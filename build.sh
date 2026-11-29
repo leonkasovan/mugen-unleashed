@@ -10,6 +10,7 @@
 #                                         (models are on by default)
 #   ./build.sh --no-shaderset             omit custom sprite effects (on by default)
 #   ./build.sh --no-video                 omit WebM backgrounds (on by default)
+#   ./build.sh --zss / --no-zss           compile ZSS scripting in/out (on by default)
 #   ./build.sh --lite                     the three --no-* switches together
 #   ./build.sh --debug      unoptimised build with debug info, in its own tree;
 #                           the output gains a -debug suffix
@@ -49,6 +50,7 @@
 #   MUGEN_MODEL3D glTF models, 0 or 1       (default 1)
 #   MUGEN_SHADERSET custom sprite effects, 0 or 1 (default 1)
 #   MUGEN_VIDEO_BG WebM backgrounds, 0 or 1 (default 1)
+#   MUGEN_ZSS     ZSS scripting, 0 or 1     (default 1)
 #   MUGEN_TARGET  the target, if not the host's
 #
 # See docs/BUILDING.md.
@@ -72,6 +74,7 @@ JOBS=${JOBS:-}
 if [ "${MUGEN_MODEL3D:-}" != 0 ]; then MUGEN_MODEL3D=1; fi
 if [ "${MUGEN_SHADERSET:-}" != 0 ]; then MUGEN_SHADERSET=1; fi
 if [ "${MUGEN_VIDEO_BG:-}" != 0 ]; then MUGEN_VIDEO_BG=1; fi
+if [ "${MUGEN_ZSS:-}" != 0 ]; then MUGEN_ZSS=1; fi
 
 # Port fix: DEBUG is read exactly the way the Makefile reads it (1 is a debug
 # build; 0 and an empty value are not; anything else is treated as 0 while
@@ -114,6 +117,8 @@ while [ $# -gt 0 ]; do
         --no-model3d)     MUGEN_MODEL3D=0 ;;
         --no-shaderset)   MUGEN_SHADERSET=0 ;;
         --no-video)       MUGEN_VIDEO_BG=0 ;;
+        --zss)            MUGEN_ZSS=1 ;;
+        --no-zss)         MUGEN_ZSS=0 ;;
         --lite)           MUGEN_MODEL3D=0
                           MUGEN_SHADERSET=0
                           MUGEN_VIDEO_BG=0 ;;
@@ -334,7 +339,8 @@ run_make() {
     make -j"$JOBS" DEBUG="$DEBUG_BUILD" BUILD="$BUILD_DIR" \
         MUGEN_MODEL3D="$MUGEN_MODEL3D" \
         MUGEN_SHADERSET="$MUGEN_SHADERSET" \
-        MUGEN_VIDEO_BG="$MUGEN_VIDEO_BG" "$@"
+        MUGEN_VIDEO_BG="$MUGEN_VIDEO_BG" \
+        MUGEN_ZSS="$MUGEN_ZSS" "$@"
 }
 
 say "build $TARGET_NAME"

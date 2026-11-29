@@ -15,6 +15,7 @@ rem   build.bat --model3d / --no-model3d   compile glTF stage models in/out
 rem                                         (models are on by default)
 rem   build.bat --no-shaderset             omit custom sprite effects (on by default)
 rem   build.bat --no-video                 omit WebM backgrounds (on by default)
+rem   build.bat --zss / --no-zss           compile ZSS scripting in/out (on by default)
 rem   build.bat --lite                     same as all three --no-* flags at once
 rem   build.bat /help
 rem
@@ -105,13 +106,14 @@ set "DO_CHECK=0"
 set "DO_CLEAN=0"
 set "DO_SETUP=0"
 set "FEATURE_FLAG=0"
-rem Feature defaults: glTF stage models, custom sprite effects and WebM
-rem backgrounds are all compiled in unless a --no-* flag turns one off. An
-rem exported value of 0 in the environment is respected; anything else gives
-rem the on default.
+rem Feature defaults: glTF stage models, custom sprite effects, WebM
+rem backgrounds and ZSS scripting are all compiled in unless a --no-* flag
+rem turns one off. An exported value of 0 in the environment is respected;
+rem anything else gives the on default.
 if not "%MUGEN_MODEL3D%"=="0" set "MUGEN_MODEL3D=1"
 if not "%MUGEN_SHADERSET%"=="0" set "MUGEN_SHADERSET=1"
 if not "%MUGEN_VIDEO_BG%"=="0" set "MUGEN_VIDEO_BG=1"
+if not "%MUGEN_ZSS%"=="0" set "MUGEN_ZSS=1"
 set "JOBS=%NUMBER_OF_PROCESSORS%"
 set "FAILED="
 
@@ -187,6 +189,8 @@ for %%a in (%FLAGS%) do (
     if /i "!FLAG!"=="--no-model3d"   ( set "MUGEN_MODEL3D=0" & set "FEATURE_FLAG=1" )
     if /i "!FLAG!"=="--no-shaderset" ( set "MUGEN_SHADERSET=0" & set "FEATURE_FLAG=1" )
     if /i "!FLAG!"=="--no-video"     ( set "MUGEN_VIDEO_BG=0" & set "FEATURE_FLAG=1" )
+    if /i "!FLAG!"=="--zss"          ( set "MUGEN_ZSS=1" & set "FEATURE_FLAG=1" )
+    if /i "!FLAG!"=="--no-zss"       ( set "MUGEN_ZSS=0" & set "FEATURE_FLAG=1" )
     rem --lite is the three --no-* switches in one: a smaller, faster build
     rem with no models, no custom sprite effects and no WebM backgrounds.
     if /i "!FLAG!"=="--lite" (
@@ -369,6 +373,7 @@ echo   build.bat /clean      remove the build trees, build nothing
 echo   --model3d / --no-model3d   compile glTF stage models in/out (on by default)
 echo   --no-shaderset             omit custom sprite effects (on by default)
 echo   --no-video                 omit WebM backgrounds (on by default)
+echo   --zss / --no-zss           compile ZSS scripting in/out (on by default)
 echo   --lite                     the three --no-* switches together (smaller build)
 echo.
 echo Every flag takes /flag or --flag (/build32 and --build32 alike), so the
@@ -716,7 +721,7 @@ rem exported: MSYS sh strips most environment variables before a native
 rem make.exe sees them, so an exported value silently built the Makefile's
 rem default instead (see AGENTS.md).
 pushd "%ROOT%"
-make -j%JOBS% "SHELL=%B_SHELL%" "MUGEN_MODEL3D=%MUGEN_MODEL3D%" "MUGEN_SHADERSET=%MUGEN_SHADERSET%" "MUGEN_VIDEO_BG=%MUGEN_VIDEO_BG%"
+make -j%JOBS% "SHELL=%B_SHELL%" "MUGEN_MODEL3D=%MUGEN_MODEL3D%" "MUGEN_SHADERSET=%MUGEN_SHADERSET%" "MUGEN_VIDEO_BG=%MUGEN_VIDEO_BG%" "MUGEN_ZSS=%MUGEN_ZSS%"
 set "B_RC=%ERRORLEVEL%"
 popd
 if not "%B_RC%"=="0" (
@@ -737,7 +742,7 @@ rem GLES shaders when that renderer is on, and fetches the default assets when
 rem install\ has no data yet.
 echo   installing into install\
 pushd "%ROOT%"
-make install "SHELL=%B_SHELL%" "MUGEN_MODEL3D=%MUGEN_MODEL3D%" "MUGEN_SHADERSET=%MUGEN_SHADERSET%" "MUGEN_VIDEO_BG=%MUGEN_VIDEO_BG%"
+make install "SHELL=%B_SHELL%" "MUGEN_MODEL3D=%MUGEN_MODEL3D%" "MUGEN_SHADERSET=%MUGEN_SHADERSET%" "MUGEN_VIDEO_BG=%MUGEN_VIDEO_BG%" "MUGEN_ZSS=%MUGEN_ZSS%"
 set "B_RC=%ERRORLEVEL%"
 popd
 if not "%B_RC%"=="0" (

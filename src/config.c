@@ -713,11 +713,8 @@ int Config_Load(void)
     g->wav_channels = 8;
     Ini_GetInt(ini, "wavchannels", &g->wav_channels);
     g_game->unused_128EC = -1;
-    if (Ini_SelectGroup(ini, "music") == -1) {
-        g_game->music_plugins = NULL;
-    } else {
-        g_game->music_plugins = BgmPlugins_Load(ini);
-    }
+    g_game->music_settings = Ini_SelectGroup(ini, "music") == -1
+                          ? NULL : BgmSettings_Load(ini);
 
     /* [Misc] */
     if (Ini_SelectGroup(ini, "Misc") == -1) {

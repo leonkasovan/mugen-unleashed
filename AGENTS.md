@@ -365,11 +365,10 @@ SDL2 is mandatory. `SDL_BACKEND=1` fails explicitly. The configuration stamp
 tracks target, GLES/model options and include roots, so changing configuration
 rebuilds objects and a stable configuration recompiles nothing.
 
-Because SDL2_mixer carries mpg123 and vorbisfile, WAV, MP3 and Ogg Vorbis play
-with no external decoder DLL (`MUGEN_SDLMIX_NATIVE_CODECS`, `src/mugen.h`). A
-`mugen.cfg` that still lists `mpg123` or `vorbisplug` is harmless: a plugin whose
-DLL is absent is skipped rather than aborting BGM start-up. Android advertises a
-narrower list, matching what its SDL2_mixer is built with.
+SDL2_mixer is the only BGM decoder. WAV, MP3 and Ogg Vorbis need no external
+engine plugin DLL. Old `[Music]` blocks such as `mpg123` or `vorbisplug` are
+ignored; builds other than Android still read settings from the first `sdlmix`
+block. Android advertises only the formats its SDL2_mixer build enables.
 
 `make check-toolchain` (Windows) refuses a compiler whose triple does not match
 the target (unless `MUGEN_TARGET` is given explicitly),

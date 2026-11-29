@@ -162,20 +162,6 @@ char *_strlwr(char *s);
 /* --------------------------------- Win32 calls implemented in compat_linux.c */
 
 /*
- * Library loading: LoadLibraryA / GetProcAddress / FreeLibrary.
- *
- * On Linux they are dlopen / dlsym / dlclose. The PS Vita has no dynamic
- * loader for homebrew (SDL_config_vita.h sets SDL_LOADSO_DISABLED), but the
- * engine only ever opens BGM plugin DLLs through these three, and every call
- * site already treats a NULL handle as "plugin not available" -- which is the
- * truth on the Vita. compat_linux.c therefore implements them as "always
- * fail" there, rather than pulling in dlopen.
- */
-HMODULE LoadLibraryA(LPCSTR name);
-void *  GetProcAddress(HMODULE module, LPCSTR name);
-BOOL    FreeLibrary(HMODULE module);
-
-/*
  * Timers over clock_gettime(CLOCK_MONOTONIC). timeGetTime keeps its millisecond
  * unit, and QueryPerformanceCounter/Frequency keep their 64-bit counter
  * contract, because src/timer.c and src/matchload.c do arithmetic on those

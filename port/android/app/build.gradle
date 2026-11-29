@@ -69,6 +69,7 @@ android {
                           "-DMUGEN_MODEL3D=" + (project.findProperty('mugenModel3d') ?: 'OFF'),
                           "-DMUGEN_SHADERSET=" + (project.findProperty('mugenShaderSet') ?: 'ON'),
                           "-DMUGEN_VIDEO_BG=" + (project.findProperty('mugenVideoBg') ?: 'ON'),
+                          "-DMUGEN_ZSS=" + (project.findProperty('mugenZss') ?: 'ON'),
                           "-DffmpegDepsDir=" + (project.findProperty('ffmpegDepsDir') ?: '')
                 cFlags "-O2"
             }

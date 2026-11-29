@@ -5,7 +5,7 @@
 
 const SpriteShaderState *g_spriteShaderDraw;
 static SDL_atomic_t disabled_warning;
-#ifdef MUGEN_NO_SHADERSET
+#if !MUGEN_SHADERSET
 #define shaders_enabled 0
 #define SHADERSET_DISABLED_REASON "in this build"
 #else
@@ -16,7 +16,7 @@ static int shaders_enabled = 1;
 /* Config_Load calls this at startup, before precache or rendering. */
 void SpriteShader_SetEnabled(int enabled)
 {
-#ifndef MUGEN_NO_SHADERSET
+#if MUGEN_SHADERSET
     shaders_enabled = enabled != 0;
 #endif
 }
@@ -28,7 +28,7 @@ static int AllowShaderSet(int requested)
     return shaders_enabled;
 }
 
-#ifndef MUGEN_NO_SHADERSET
+#if MUGEN_SHADERSET
 /* Assets are loaded by character precache too. The active character or stage
  * owns the asset for the lifetime of each simulation/draw reference. */
 struct SpriteShaderAsset {
@@ -86,7 +86,7 @@ static char *CopyTrimmed(const char *text, size_t length)
     return out;
 }
 
-#ifndef MUGEN_NO_SHADERSET
+#if MUGEN_SHADERSET
 static void FreeAsset(SpriteShaderAsset *asset)
 {
     free(asset->name);
@@ -217,7 +217,7 @@ void SpriteShader_Load(void *owner, Ini *def, const char *dir, Stream *archive)
 {
     if (Ini_SelectGroup(def, "Shaders") == -1 || !AllowShaderSet(1))
         return;
-#ifndef MUGEN_NO_SHADERSET
+#if MUGEN_SHADERSET
     LoadAssets(owner, def, dir, archive);
 #endif
 }
@@ -326,7 +326,7 @@ void SpriteShader_FreeParams(SpriteShaderParams *params)
     }
 }
 
-#ifndef MUGEN_NO_SHADERSET
+#if MUGEN_SHADERSET
 static ShaderBinding **Binding(const void *object)
 {
     ShaderBinding **entry = &bindings[((uintptr_t)object >> 4) % SHADER_BUCKETS];
@@ -853,7 +853,7 @@ void SpriteShader_FreeTextures(void)
     }
 }
 #endif /* GL renderer available */
-#else /* MUGEN_NO_SHADERSET */
+#else /* !MUGEN_SHADERSET */
 
 /* Keep the controllers and their parameters loadable, but omit all custom
  * assets, bindings, shader synthesis and auxiliary texture handling. */
@@ -897,4 +897,4 @@ void SpriteShader_Draw(SpriteSet *set, int index, const DrawParams *dp, const Sp
 {
     Sprite_Draw(set, index, dp);
 }
-#endif /* MUGEN_NO_SHADERSET */
+#endif /* MUGEN_SHADERSET */

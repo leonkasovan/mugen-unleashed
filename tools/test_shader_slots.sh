@@ -32,7 +32,7 @@ SAN=""
 if [ "${SANITIZE:-0}" = 1 ]; then SAN="-fsanitize=address,undefined -fno-omit-frame-pointer"; fi
 for mode in enabled disabled; do
     defs=""
-    if [ "$mode" = disabled ]; then defs="-DMUGEN_NO_SHADERSET"; fi
+    if [ "$mode" = disabled ]; then defs="-DMUGEN_SHADERSET=0"; fi
     # shellcheck disable=SC2086
     $CC $FLAGS $SAN $defs tools/test_shader_slots.c src/explod.c src/sprite_shader.c \
         -Wl,--gc-sections ${LDFLAGS:-} -lm -o "$OUT/test_shader_slots-$mode"

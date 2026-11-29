@@ -17,12 +17,7 @@
 #include <time.h>
 #include <unistd.h>
 
-/*
- * The Vita has no dynamic loader for homebrew: SDL_config_vita.h sets
- * SDL_LOADSO_DISABLED, and there is no <dlfcn.h> in the VitaSDK sysroot. The
- * three library-loading calls below therefore become "no such plugin" there;
- * see the header comment above their declarations.
- */
+/* ELF supplies RTLD_DEFAULT; VitaSDK has no <dlfcn.h>. */
 #ifndef __vita__
 #include <dlfcn.h>
 #endif
@@ -48,97 +43,16 @@ char *_strlwr(char *s)
     return s;
 }
 
-/* ------------------------------------------------------------ library loading */
-
+/* The Windows resource handle has no equivalent on Vita; on ELF use RTLD_DEFAULT. */
+HMODULE GetModuleHandleA(LPCSTR name)
+{
+    (void)name;
 #ifdef __vita__
-
-/*
- * PS Vita: no dynamic loader, so every plugin load fails.
- *
- * This is the truthful answer rather than a degradation: the only consumers are
- * the BGM plugin loader in src/bgmplugins.c and src/bgm.c's plugin table, and
- * both already treat a NULL handle as "this plugin is not installed".
- * Configuring a .dll plugin in mugen.cfg on the Vita therefore logs the same
- * "could not load" path as a missing file does on Windows, instead of
- * pretending to succeed. The built-in SDL_mixer subsystems are what works.
- * Recorded in PLANS.md and port/psvita/README.md.
- */
-HMODULE LoadLibraryA(LPCSTR name)
-{
-    (void)name;
     return NULL;
-}
-
-void *GetProcAddress(HMODULE module, LPCSTR name)
-{
-    (void)module;
-    (void)name;
-    return NULL;
-}
-
-BOOL FreeLibrary(HMODULE module)
-{
-    (void)module;
-    return FALSE;
-}
-
-/* The executable itself. Nothing on the Vita looks at it; see the Linux note. */
-HMODULE GetModuleHandleA(LPCSTR name)
-{
-    (void)name;
-    return NULL;
-}
-
-#else /* !__vita__ */
-
-/*
- * LoadLibraryA / GetProcAddress / FreeLibrary map to dlopen / dlsym / dlclose.
- *
- * One difference worth knowing: Windows appends ".dll" to a bare name and
- * searches the executable's directory first; dlopen searches the library path
- * and needs the real filename. The BGM plugins are named with an explicit
- * ".dll" in the config (bgmplugins.c builds "libmpg123-0.dll"), so the call
- * sites pass a full name and are unaffected. A plugin that only exists as a
- * Windows DLL cannot be loaded on Linux at all -- the built-in mpg123 and
- * SDL_mixer subsystems are the ones that work.
- */
-HMODULE LoadLibraryA(LPCSTR name)
-{
-    if (name == NULL) {
-        return NULL;
-    }
-    return (HMODULE)dlopen(name, RTLD_NOW | RTLD_LOCAL);
-}
-
-void *GetProcAddress(HMODULE module, LPCSTR name)
-{
-    if (module == NULL || name == NULL) {
-        return NULL;
-    }
-    return dlsym((void *)module, name);
-}
-
-BOOL FreeLibrary(HMODULE module)
-{
-    if (module == NULL) {
-        return FALSE;
-    }
-    return dlclose((void *)module) == 0;
-}
-
-/*
- * GetModuleHandleA(NULL) asks for the running executable. ELF has no handle
- * for that; RTLD_DEFAULT is the closest thing and is what dlsym would want
- * anyway. The engine only uses the result to find its own resources (icon,
- * dialog template), which the Linux build does not have.
- */
-HMODULE GetModuleHandleA(LPCSTR name)
-{
-    (void)name;
+#else
     return (HMODULE)RTLD_DEFAULT;
+#endif
 }
-
-#endif /* __vita__ */
 
 /* --------------------------------------------------------------------- timers */
 

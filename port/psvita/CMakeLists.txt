@@ -421,6 +421,9 @@ endif()
 
 # ------------------------------------------------------------------ sources --
 
+# Declared before the glob below so MUGEN_ZSS=OFF can drop the sources.
+option(MUGEN_ZSS "ZSS scripting (structured Ikemen states)" ON)
+
 # The engine, one file per module of the original (see docs/ANALYSIS.md), plus
 # the POSIX compat layer and the Sound_QueryMixerSpec shim. Globbed rather than
 # listed so this file cannot go stale as modules are added -- the engine's
@@ -430,6 +433,14 @@ file(GLOB MUGEN_ENGINE_SOURCES CONFIGURE_DEPENDS "${MUGEN_SRC}/*.c")
 # Not part of the reconstructed binary, and selected per platform.
 list(REMOVE_ITEM MUGEN_ENGINE_SOURCES
   "${MUGEN_SRC}/platform_main_win32.c")          # WinMain: Windows-only, empty object here
+
+if(NOT MUGEN_ZSS)
+  file(GLOB MUGEN_ZSS_SOURCES "${MUGEN_SRC}/zss_*.c")
+  # zss_*.c also matches zss_stub.c, which must stay in the build.
+  list(FILTER MUGEN_ZSS_SOURCES EXCLUDE REGEX ".*/zss_stub\\.c$")
+  list(REMOVE_ITEM MUGEN_ENGINE_SOURCES ${MUGEN_ZSS_SOURCES}
+       "${MUGEN_SRC}/scriptparams.c")
+endif()
 
 # Lua 5.1.4 (vendored, version-pinned by src/symbols.h).
 file(GLOB MUGEN_LUA_SOURCES "${MUGEN_THIRD}/lua-5.1.4/src/*.c")
@@ -770,9 +781,8 @@ target_include_directories(mugen PRIVATE
 target_link_directories(mugen PRIVATE ${MUGEN_VITA_PKGS_LIBRARY_DIRS})
 
 # Static SDL2 codec dependencies come from Requires.private/Libs.private.
-# mpg123 is also used directly by the engine BGM decoder.
 pkg_check_modules(MUGEN_VITA_STATIC_PKGS REQUIRED
-  sdl2 SDL2_mixer SDL2_ttf zlib libpng16 libmpg123)
+  sdl2 SDL2_mixer SDL2_ttf zlib libpng16)
 
 # The SCE userland stubs SDL 1.2 and vitaGL call: SceGxm/SceGxmInternal for the
 # GPU, SceDisplay for the framebuffer, SceCtrl/SceTouch/SceHid/SceMotion for
@@ -813,9 +823,9 @@ set(MUGEN_VITA_STUBS
   SceShaccCg_stub)
 
 option(MUGEN_SHADERSET "Custom ShaderSet sprite effects" ON)
-if(NOT MUGEN_SHADERSET)
-  target_compile_definitions(mugen PRIVATE MUGEN_NO_SHADERSET)
-endif()
+target_compile_definitions(mugen PRIVATE
+  MUGEN_SHADERSET=$<BOOL:${MUGEN_SHADERSET}>
+  MUGEN_ZSS=$<BOOL:${MUGEN_ZSS}>)
 
 option(MUGEN_VIDEO_BG "WebM video backgrounds" ON)
 if(MUGEN_VIDEO_BG)

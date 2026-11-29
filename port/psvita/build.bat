@@ -15,6 +15,7 @@ rem    port\psvita\build.bat --clean        remove this port's build output
 rem    port\psvita\build.bat --jobs N       parallel build jobs (default: CPU count)
 rem    port\psvita\build.bat --no-video     disable WebM backgrounds (on by default)
 rem    port\psvita\build.bat --no-shaderset omit custom sprite effects
+rem    port\psvita\build.bat --zss / --no-zss ZSS scripting (on by default)
 rem    port\psvita\build.bat --model3d      basic glTF profile (on by default)
 rem    port\psvita\build.bat --no-model3d   compile model support out; the profile
 rem                                         is restricted and hardware
@@ -106,7 +107,7 @@ rem CMake configure actually needs". Checked by artifact, not by vdpm's own
 rem bookkeeping, because the SDK may have been installed by hand and then it has
 rem no package database to ask. Space-separated here because cmd.exe has no
 rem arrays; no entry contains a space.
-set "VITA_PACKAGES=sdl2:arm-vita-eabi/include/SDL2/SDL.h sdl2:arm-vita-eabi/lib/libSDL2.a sdl2_mixer:arm-vita-eabi/lib/libSDL2_mixer.a sdl2_ttf:arm-vita-eabi/lib/libSDL2_ttf.a mpg123:arm-vita-eabi/lib/libmpg123.a zlib:arm-vita-eabi/lib/libz.a libpng:arm-vita-eabi/lib/libpng.a vitaGL:arm-vita-eabi/lib/libvitaGL.a vitaGL:arm-vita-eabi/lib/libvitashark.a vitaGL:arm-vita-eabi/lib/libSceShaccCgExt.a vitaGL:arm-vita-eabi/lib/libmathneon.a"
+set "VITA_PACKAGES=sdl2:arm-vita-eabi/include/SDL2/SDL.h sdl2:arm-vita-eabi/lib/libSDL2.a sdl2_mixer:arm-vita-eabi/lib/libSDL2_mixer.a sdl2_ttf:arm-vita-eabi/lib/libSDL2_ttf.a zlib:arm-vita-eabi/lib/libz.a libpng:arm-vita-eabi/lib/libpng.a vitaGL:arm-vita-eabi/lib/libvitaGL.a vitaGL:arm-vita-eabi/lib/libvitashark.a vitaGL:arm-vita-eabi/lib/libSceShaccCgExt.a vitaGL:arm-vita-eabi/lib/libmathneon.a"
 
 rem ------------------------------------------------------------------ defaults
 set "BUILD_TYPE=Release"
@@ -126,6 +127,7 @@ set "TITLEID=MUGEN0001"
 set "MODEL3D=ON"
 set "SHADERSET=ON"
 set "VIDEO_BG=ON"
+set "ZSS=ON"
 set "GL_SELFTEST=OFF"
 rem CMake caches option() values, so the gamma choice must be forwarded on every
 rem run, not only when a flag is given: otherwise "--no-fast-gamma" then a plain
@@ -168,6 +170,8 @@ if /I "!ARG!"=="--model3d"           ( set "MODEL3D=ON" & shift & goto parse )
 if /I "!ARG!"=="--no-model3d"        ( set "MODEL3D=OFF" & shift & goto parse )
 if /I "!ARG!"=="--no-shaderset"      ( set "SHADERSET=OFF" & shift & goto parse )
 if /I "!ARG!"=="--no-video"          ( set "VIDEO_BG=OFF" & shift & goto parse )
+if /I "!ARG!"=="--zss"               ( set "ZSS=ON" & shift & goto parse )
+if /I "!ARG!"=="--no-zss"            ( set "ZSS=OFF" & shift & goto parse )
 if /I "!ARG!"=="--render-cache"      ( set "RENDER_CACHE=ON" & shift & goto parse )
 if /I "!ARG!"=="--no-render-cache"   ( set "RENDER_CACHE=OFF" & shift & goto parse )
 if /I "!ARG!"=="--fast-gamma"        ( set "FAST_GAMMA=ON" & shift & goto parse )
@@ -468,7 +472,7 @@ rem CMake as empty, so a cached path from an earlier configure cannot survive a
 rem run that asked for the tree's own config.
 set "CMAKE_ARGS=%CMAKE_ARGS% "-DMUGEN_VITA_GAME_CFG=%GAME_CFG_FWD%""
 set "CMAKE_ARGS=%CMAKE_ARGS% "-DMUGEN_VITA_GL_SELFTEST=%GL_SELFTEST%""
-set "CMAKE_ARGS=%CMAKE_ARGS% "-DMUGEN_MODEL3D=%MODEL3D%" "-DMUGEN_SHADERSET=%SHADERSET%" "-DMUGEN_VIDEO_BG=%VIDEO_BG%""
+set "CMAKE_ARGS=%CMAKE_ARGS% "-DMUGEN_MODEL3D=%MODEL3D%" "-DMUGEN_SHADERSET=%SHADERSET%" "-DMUGEN_VIDEO_BG=%VIDEO_BG%" "-DMUGEN_ZSS=%ZSS%""
 set "CMAKE_ARGS=%CMAKE_ARGS% "-DMUGEN_VITA_CFG=%CFG_ARG%""
 rem The resolved default is passed on every build so the VPK keeps its bundled
 rem module; an empty value is what --no-shader-compiler asks for, and it clears
@@ -999,7 +1003,7 @@ if defined MISSING (
     echo              run: port\psvita\build.bat   ^(it runs vdpm install^)
     set "RC=1"
 ) else (
-    echo   packages   ok       sdl2 sdl2_mixer sdl2_ttf mpg123 zlib libpng vitaGL
+    echo   packages   ok       sdl2 sdl2_mixer sdl2_ttf zlib libpng vitaGL
 )
 where cmake.exe >nul 2>&1 && (
     for /f "usebackq delims=" %%V in (`cmake.exe --version 2^>nul`) do if not defined CV set "CV=%%V"

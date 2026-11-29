@@ -19,6 +19,7 @@ rem    port\arm64\build.bat --jobs N        parallel make jobs (default: CPU cou
 rem    port\arm64\build.bat --model3d       3D stage models (default on)
 rem    port\arm64\build.bat --no-model3d    turn model support off
 rem    port\arm64\build.bat --no-shaderset  omit custom sprite effects
+rem    port\arm64\build.bat --zss / --no-zss ZSS scripting (default on)
 rem    port\arm64\build.bat --rollback     build with GGPO rollback in its own output tree
 rem    port\arm64\build.bat --debug         -O0 -g3 -DMUGEN_DEBUG, own tree
 rem    port\arm64\build.bat --upload        build, then copy to DEVICE
@@ -67,6 +68,7 @@ set "JOBS=%NUMBER_OF_PROCESSORS%"
 if "%JOBS%"=="" set "JOBS=4"
 set "MODEL3D=1"
 set "SHADERSET=1"
+set "ZSS=1"
 set "ROLLBACK=0"
 set "DEBUG_BUILD=0"
 if not defined DEVICE set "DEVICE=ark@192.168.7.2"
@@ -88,6 +90,8 @@ if /I "!ARG!"=="--clean"    ( set "CLEAN=1" & shift & goto parse )
 if /I "!ARG!"=="--model3d"  ( set "MODEL3D=1" & shift & goto parse )
 if /I "!ARG!"=="--no-model3d" ( set "MODEL3D=0" & shift & goto parse )
 if /I "!ARG!"=="--no-shaderset" ( set "SHADERSET=0" & shift & goto parse )
+if /I "!ARG!"=="--zss"      ( set "ZSS=1" & shift & goto parse )
+if /I "!ARG!"=="--no-zss"   ( set "ZSS=0" & shift & goto parse )
 if /I "!ARG!"=="--rollback" ( set "ROLLBACK=1" & shift & goto parse )
 if /I "!ARG!"=="--debug"    ( set "DEBUG_BUILD=1" & shift & goto parse )
 if /I "!ARG!"=="--upload"   ( set "DO_UPLOAD=1" & shift & goto parse )
@@ -269,6 +273,7 @@ echo     jobs      %JOBS%
 echo     gles      GLES 3.0
 echo     model3d   %MODEL3D%
 echo     videobg   %VIDEO_BG%
+echo     zss       %ZSS%
 echo     rollback  %ROLLBACK%
 echo     build     %BUILD_TYPE%
 echo.
@@ -289,6 +294,7 @@ make.exe -C "%ROOT%" -j%JOBS% ^
     MUGEN_MODEL3D=%MODEL3D% ^
     MUGEN_SHADERSET=%SHADERSET% ^
     MUGEN_VIDEO_BG=%VIDEO_BG% ^
+    MUGEN_ZSS=%ZSS% ^
     MUGEN_ROLLBACK=%ROLLBACK% ^
     CXX=%CROSS%g++ ^
     SHELL=%KITBIN_FWD%/sh.exe

@@ -143,7 +143,7 @@ toolchain file.
 packages. To prepare a native Linux SDK or upgrade an existing SDK manually:
 
 ```sh
-vdpm install sdl2 sdl2_mixer sdl2_ttf mpg123 zlib libpng
+vdpm install sdl2 sdl2_mixer sdl2_ttf zlib libpng
 vdpm install vitaGL      # pulls in vitaShaRK, SceShaccCgExt and libmathneon
 ```
 
@@ -616,26 +616,14 @@ The original linked Elecbyte's own SDL_mixer, which exported `Sound_QueryMixerSp
 (reporting the chunk size). VitaSDK's stock SDL_mixer 1.2.12 does not.
 `src/sdl2audio.c` supplies it, exactly as the static Windows build does.
 
-### BGM plugins: none load
+### Background music
 
-`src/bgmplugins.c` loads `libmpg123-0.dll` and friends with `LoadLibraryA` /
-`GetProcAddress`. The Vita has no dynamic loader for homebrew
-(`SDL_config_vita.h` sets `SDL_LOADSO_DISABLED`), so
-`src/compat_linux.c` returns a NULL handle for every load.
-
-That is the truthful answer, not a silent failure: the call sites already treat
-a NULL handle as "plugin not installed", so the log reads exactly like a
-missing DLL on Windows.
-
-What actually plays through this path is narrower than the codec list suggests.
-`Sdlmix_Open` (`src/bgmplugins.c`) routes only tracker and MIDI files through
-SDL_mixer and explicitly refuses WAV, OGG and MP3 before the mixer is even
-reached -- linking libmikmod/FLAC/vorbis/mpg123 does not wire those formats
-into the engine. So: MIDI/MOD-style files are the supported BGM route here
-(pending on-device verification), WAV/OGG/MP3 through `sdlmix` are not, and
-a missing codec library is a different failure from a deliberately refused
-format. See `port/psvita/PLAN.md` M4 and scenario A03 for the format-by-format
-status to test.
+WAV, MP3 and Ogg Vorbis use the VitaSDK SDL2_mixer build, as do the MIDI and
+tracker formats it enables. The engine does not load BGM plugin DLLs. It
+ignores legacy `[Music]` entries other than the first `sdlmix` settings block
+and uses the built-in defaults when that block is absent. Music can repeat
+from the beginning; custom sample loop points are not used. Codec playback on
+the device still requires per-format verification.
 
 ### GLU
 

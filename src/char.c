@@ -574,6 +574,13 @@ static int Char_IsZssSource(const char *name)
 static int Char_LoadZssStates(int is_zip, Stream *archive, const char *dir,
                             const char *name, int common, CharData *c)
 {
+#if !MUGEN_ZSS
+    /* Port addition: MUGEN_ZSS=0 builds without the ZSS parser. Routing still
+     * recognises a .zss path, so say why instead of parsing it as CNS. */
+    (void)is_zip; (void)archive; (void)dir; (void)common; (void)c;
+    Error_Printf("\nZSS scripting is not enabled in this build: %s\n", name);
+    return 0;
+#else
     char path[0x200];
     Stream *source = NULL;
     ZssDiagnostic diagnostic;
@@ -607,6 +614,7 @@ static int Char_LoadZssStates(int is_zip, Stream *archive, const char *dir,
                      (unsigned)diagnostic.column, diagnostic.message);
     }
     return ok;
+#endif /* !MUGEN_ZSS */
 }
 
 /* "Error in <file>[:<line>]\n" after a parse error in ini. */

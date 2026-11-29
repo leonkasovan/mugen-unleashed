@@ -6,7 +6,7 @@
 #include <SDL_mixer.h>
 
 /*
- * Types of the background music modules: the plugin registry and BGM API
+ * Types of the background music modules: the SDL2_mixer backend and BGM API
  * (bgm.c), the BGM thread with its command queue and mixer callback
  * (bgmthread.c), and what they use of the BGM stream loader (0x49BA00..,
  * not decompiled yet).
@@ -38,15 +38,6 @@ typedef struct BgmSettings {
 } BgmSettings;
 MUGEN_ASSERT_SIZE(BgmSettings, 0x08);
 
-/* A "plugin = name [, file]" entry of mugen.cfg [Music] (GameVars.music_plugins holds them). */
-typedef struct BgmPluginEntry {
-    char *name;                 /* 0x00 */
-    char *file;                 /* 0x04 plugin DLL, NULL when not given */
-    char *extensions;           /* 0x08 "extensions" setting, else the plugin's default once registered */
-    BgmSettings *settings;      /* 0x0C the other settings; Bgm_Init frees them after the plugin's init */
-} BgmPluginEntry;
-MUGEN_ASSERT_SIZE(BgmPluginEntry, 0x10);
-
 /* A BGM and its playback parameters ("<prefix>.bgm", ".volume", ".loop"... of a .def; Bgm_ReadInfo). */
 typedef struct BgmInfo {
     char path[0x208];           /* 0x000 lower-cased, at most 0x200 characters */
@@ -62,7 +53,7 @@ MUGEN_ASSERT_SIZE(BgmInfo, 0x220);
 /* Output format and settings given to a plugin's init. */
 typedef struct BgmPluginConfig {
     AudioFormat format;         /* 0x00 mixer format */
-    BgmSettings *settings;      /* 0x10 read with the BgmSettingFn */
+    const BgmSettings *settings; /* 0x10 read with the BgmSettingFn */
 } BgmPluginConfig;
 MUGEN_ASSERT_OFFSET(BgmPluginConfig, settings, 0x10);
 MUGEN_ASSERT_SIZE(BgmPluginConfig, 0x18);
@@ -128,10 +119,9 @@ typedef int (__cdecl *BgmReadFn)(void *instance, void *buf, unsigned int size, u
 typedef int (__cdecl *BgmGetFormatFn)(void *instance, AudioFormat *format);
 
 /*
- * Function table of a BGM plugin ("subsystem"): getBGMSubsystem() of a
- * plugin DLL, or the built-in mpg123 (0x4F1818) and sdlmix (0x4F17A0)
- * tables. Only the entries the BGM modules call are typed; the rest are used
- * by the stream loader.
+ * Function table of a BGM backend ("subsystem"). The engine uses only its
+ * built-in SDL2_mixer table (0x4F17A0). The original layout is retained for
+ * the stream loader; external DLL tables are no longer loaded.
  */
 typedef struct BgmSubsystem {
     BgmVersionFn version;               /* 0x00 a.b.c.d as 0xAABBCCDD; at least 1.0.0.0 */
@@ -163,14 +153,11 @@ typedef struct BgmSubsystem {
     BgmInstanceFn resume;               /* 0x68 */
     BgmInstanceMuteFn set_mute;         /* 0x6C */
     void *get_mute;                     /* 0x70 */
-    void *reserved;                     /* 0x74 NULL in both built-in plugins, never called */
+    void *reserved;                     /* 0x74 NULL, never called */
 } BgmSubsystem;
 MUGEN_ASSERT_OFFSET(BgmSubsystem, set_volume, 0x38);
 MUGEN_ASSERT_OFFSET(BgmSubsystem, pause, 0x64);
 MUGEN_ASSERT_SIZE(BgmSubsystem, 0x78);
-
-/* Oldest plugin version accepted by Bgm_RegisterSubsystem (1.0.0.0). */
-#define BGM_MIN_VERSION 0x01000000u
 
 /* ------------------------------------------------------------------ streams */
 
@@ -391,63 +378,6 @@ MUGEN_ASSERT_SIZE(BgmThreadStart, 0x08);
 /* Called by a plugin when its stream ends by itself (plugins' set end callback). */
 typedef void (__cdecl *BgmEndFn)(void *arg);
 
-/* libmpg123 entry points (resolved by Mpg123_LoadSymbols); handles are mpg123_handle *. */
-typedef struct Mpg123FrameInfo {
-    int version;                /* 0x00 */
-    int layer;                  /* 0x04 */
-    long rate;                  /* 0x08 sample rate of the source */
-    int mode;                   /* 0x0C */
-    int mode_ext;               /* 0x10 */
-    int framesize;              /* 0x14 */
-    int flags;                  /* 0x18 */
-    int emphasis;               /* 0x1C */
-    int bitrate;                /* 0x20 */
-    int abr_rate;               /* 0x24 */
-    int vbr;                    /* 0x28 */
-} Mpg123FrameInfo;
-MUGEN_ASSERT_SIZE(Mpg123FrameInfo, 0x2C);
-
-typedef int (__cdecl *Mpg123InitFn)(void);
-typedef void (__cdecl *Mpg123ExitFn)(void);
-typedef void *(__cdecl *Mpg123NewFn)(const char *decoder, int *error);
-typedef void (__cdecl *Mpg123HandleFn)(void *mh);
-typedef int (__cdecl *Mpg123HandleIntFn)(void *mh);
-typedef int (__cdecl *Mpg123FormatFn)(void *mh, long rate, int channels, int encodings);
-typedef int (__cdecl *Mpg123ParamFn)(void *mh, int type, long value, double fvalue);
-typedef int (__cdecl *Mpg123GetFormatFn)(void *mh, long *rate, int *channels, int *encoding);
-typedef int (__cdecl *Mpg123ReadFn)(void *mh, void *out, size_t size, size_t *done);
-typedef int (__cdecl *Mpg123FeedFn)(void *mh, const void *in, size_t size);
-typedef long (__cdecl *Mpg123FeedSeekFn)(void *mh, long sample, int whence, long *input_offset);
-typedef const char *(__cdecl *Mpg123PlainStrErrorFn)(int error);
-typedef const char *(__cdecl *Mpg123StrErrorFn)(void *mh);
-typedef int (__cdecl *Mpg123VolumeFn)(void *mh, double volume);
-typedef int (__cdecl *Mpg123InfoFn)(void *mh, Mpg123FrameInfo *info);
-
-/* Instance of the mpg123 plugin (Mpg123_Create: 0x68 bytes plus the read buffer). */
-typedef struct Mpg123Instance {
-    void *mh;                   /* 0x00 mpg123_handle */
-    int loop;                   /* 0x04 BgmInfo.loop */
-    int loop_start_raw;         /* 0x08 loop points as given */
-    int loop_end_raw;           /* 0x0C -1: the end */
-    double volume;              /* 0x10 percent */
-    BgmEndFn end_callback;      /* 0x18 */
-    void *end_arg;              /* 0x1C */
-    BgmPluginIo io;             /* 0x20 the open file */
-    int pad_34;                 /* 0x34 never accessed by the game */
-    AudioFormat format;         /* 0x38 decoder output */
-    int frame_bytes;            /* 0x48 */
-    int src_rate;               /* 0x4C sample rate of the source */
-    int loop_start;             /* 0x50 output frames */
-    int loop_end;               /* 0x54 */
-    int pos;                    /* 0x58 output frames decoded */
-    int last_error;             /* 0x5C mpg123 error code */
-    int playing;                /* 0x60 */
-    unsigned char readbuf[4];   /* 0x64 g_mpg123ReadBufferSize bytes */
-} Mpg123Instance;
-MUGEN_ASSERT_OFFSET(Mpg123Instance, io, 0x20);
-MUGEN_ASSERT_OFFSET(Mpg123Instance, format, 0x38);
-MUGEN_ASSERT_OFFSET(Mpg123Instance, readbuf, 0x64);
-MUGEN_ASSERT_SIZE(Mpg123Instance, 0x68);
 
 /* SdlmixInstance.type: the kind of music (Sdlmix_Classify), index of g_sdlmixVolumes. */
 enum {

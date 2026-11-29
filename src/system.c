@@ -285,7 +285,7 @@ void System_Init(void)
         if (g->sound_enabled && !g->bgm_disabled) {
             Log_Printf("Initializing BGM...  ");
             g = g_game;
-            if (!Bgm_Init(g->music_plugins, g->bgm_resample_method, g->bgm_resample_quality,
+            if (!Bgm_Init(g->music_settings, g->bgm_resample_method, g->bgm_resample_quality,
                           g->bgm_volume * g->master_volume / 100.0)) {
                 Log_Printf("Could not initialize BGM.\n");
                 g_game->bgm_disabled = 1;
@@ -1806,10 +1806,7 @@ void GameVars_Free(void)
     }
     g = g_game;
     TextRing_Free(g->error_text);
-    if (g->music_plugins != NULL) {
-        BgmPlugins_Free(g->music_plugins);
-        g = g_game;
-    }
+    BgmSettings_Free(g->music_settings);
     free(g);
     g_game = NULL;
 }

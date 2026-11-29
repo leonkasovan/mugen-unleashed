@@ -232,6 +232,31 @@ static void Video(void)
     puts("ok: native SDL2 video, presentation batching, resize, reset and teardown");
 }
 
+static BgmSettings *ParseMusicSettings(void)
+{
+    char legacy[] = "[Music]\nplugin = mpg123\nmp3volume = 5\n"
+                    "plugin = vorbisplug, missing.dll\noggvolume = 6\n"
+                    "plugin = SDLMIX , ignored.dll\nwavvolume = 73\n"
+                    "extensions = wav\nextensions = mid\n"
+                    "plugin = sdlmix\nwavvolume = 10\n";
+    Stream *stream = Stream_OpenMemory(legacy, (int)strlen(legacy));
+    Ini *ini;
+    BgmSettings *settings;
+
+    assert(stream != NULL);
+    ini = Ini_Parse(stream, INI_MODE_READ);
+    Stream_Close(stream);
+    assert(ini != NULL && Ini_SelectGroup(ini, "Music") != -1);
+    settings = BgmSettings_Load(ini);
+    Ini_Free(ini);
+    assert(settings != NULL);
+    assert(strcmp(BgmSettings_Get(settings, "wavvolume"), "73") == 0);
+    assert(strcmp(BgmSettings_Get(settings, "extensions"), "wav") == 0);
+    assert(BgmSettings_Get(settings, "mp3volume") == NULL);
+    assert(BgmSettings_Get(settings, "oggvolume") == NULL);
+    return settings;
+}
+
 static void Audio(const char *path)
 {
     BgmSettings *settings;
@@ -248,23 +273,12 @@ static void Audio(const char *path)
     assert(Sound_Init(10, 2, 16, 8, 44100, SND_RESAMPLE_SDL, 0) == 1);
     assert(Mix_QuerySpec(&frequency, &format, &channels) > 0);
     assert(frequency == 44100 && format == AUDIO_S16LSB && channels == 2);
-    settings = BgmSettings_New();
-    assert(settings != NULL);
+    settings = ParseMusicSettings();
     config.format = g_sndFormat;
     config.settings = settings;
     assert(Sdlmix_Init(&config, &host, BgmSettings_Get) == 0);
-    /* Release settings through the engine's normal plugin list owner. */
-    {
-        DynArray plugins;
-        BgmPluginEntry *entry = calloc(1, sizeof(*entry));
-        BgmPluginEntry **entries = malloc(sizeof(*entries));
-        DynArray *owned = malloc(sizeof(*owned));
-        entry->settings = settings;
-        entries[0] = entry;
-        plugins.data = entries; plugins.count = 1; plugins.capacity = 1; plugins.elem_size = sizeof(*entries);
-        *owned = plugins;
-        BgmPlugins_Free(owned);
-    }
+    assert(g_sdlmixVolumes[SDLMIX_TYPE_WAV] == 73.0);
+    assert(g_sdlmixVolumes[SDLMIX_TYPE_MP3] == 100.0);
     if (path != NULL) {
         memset(&info, 0, sizeof(info));
         SDL_strlcpy(info.path, path, sizeof(info.path));
@@ -287,10 +301,13 @@ static void Audio(const char *path)
         Sdlmix_Close(instance);
         Sdlmix_Destroy(instance);
         Stream_Close(stream);
-        assert(Bgm_Init(NULL, SND_RESAMPLE_LIBRESAMPLE, 1, 100) == 1);
+        assert(Bgm_Init(settings, SND_RESAMPLE_LIBRESAMPLE, 1, 100) == 1);
         assert(g_bgmInitialized && g_bgmThreadRunning);
         assert(Bgm_FindSubsystem(path) == &g_bgmSdlmixSubsystem);
+        assert(Bgm_FindSubsystem("music.mp3") == &g_bgmSdlmixSubsystem);
+        assert(Bgm_FindSubsystem("music.ogg") == &g_bgmSdlmixSubsystem);
         assert(Bgm_FindSubsystem("unsupported.mid") == NULL);
+        assert(g_sdlmixVolumes[SDLMIX_TYPE_WAV] == 100.0); /* Android ignores [Music]. */
         assert(Bgm_Play(&info) == 1);
         {
             int tries;
@@ -301,6 +318,7 @@ static void Audio(const char *path)
         }
         Bgm_Deinit();
         assert(g_bgmMutex == NULL && !g_bgmThreadRunning);
+        assert(Bgm_FindSubsystem(path) == NULL);
         effect = Mix_LoadWAV(path);
         assert(effect != NULL);
         channel = Mix_PlayChannel(-1, effect, 0);
@@ -308,8 +326,9 @@ static void Audio(const char *path)
         Mix_HaltChannel(channel);
         Mix_FreeChunk(effect);
     }
+    BgmSettings_Free(settings);
     Sound_Deinit();
-    puts("ok: native SDL2_mixer audio device, music and effects");
+    puts("ok: SDL2_mixer settings compatibility, music and effects");
 }
 
 static void Write32(FILE *file, unsigned int value)
