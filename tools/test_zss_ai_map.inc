@@ -183,6 +183,12 @@ static void test_zss_ai_map(void)
     assert(!ZssMap_Write(&slots[ZSS_MAP_PLAYERS_MAX],"x",value,EXPR_INT,0));
     ZssMap_ResetPlayer(&slots[3]);assert(ZssMap_Write(&slots[ZSS_MAP_PLAYERS_MAX],"x",value,EXPR_INT,0));
     for (i=0;i<=ZSS_MAP_PLAYERS_MAX;i++) ZssMap_ResetPlayer(&slots[i]);zss_no_allocs();
-    player.ai=player.helper=player.dummy_control=0;player.data=NULL;g_outOfMemory=0;
+    /* `player` is the shared fixture for the tests after this one, so leave it
+     * exactly as this test found it. Clearing ai/helper/dummy_control keeps the
+     * AI-level mutations out, and the version checks above need data intact --
+     * a dangling NULL here is what broke the next test. */
+    player.ai=player.helper=player.dummy_control=0;
+    player.ai_level=0;player.id=1001;player.data=&owner;
+    g_outOfMemory=0;
     puts("ok: ZSS typed maps, AI level, defaults/reset, actor isolation, budgets and allocation failures");
 }

@@ -1194,6 +1194,7 @@ static void test_shaderset_duration(void)
     puts("ok: ShaderSet duration survives its application frame but is not renewed by parameter-only object updates");
 }
 #include "test_zss_ai_map.inc"
+#include "test_zss_mugenversion.inc"
 #include "test_zss_assertspecial.inc"
 #include "test_zss_nocrouch.inc"
 #include "test_zss_kfm.inc"
@@ -1224,6 +1225,7 @@ int main(void)
     test_zss_shaderset();
     test_shaderset_duration();
     test_zss_ai_map();
+    test_zss_mugenversion();
     test_zss_assertspecial();
     test_zss_nocrouch();
     test_zss_kfm();

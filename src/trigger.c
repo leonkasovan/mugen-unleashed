@@ -1593,7 +1593,29 @@ static int Trigger_EvalZssNumeric(Player *target, const Trigger *t)
     } else if (t->id==TRIGGER_ZSS_POSZ) {
         value.f=0;type=EXPR_FLOAT;
     } else if (t->id==TRIGGER_ZSS_MUGENVERSION) {
-        value.i=(target->data->mugenversion>>(t->value ? 16 : 24))&255;type=EXPR_INT;
+        unsigned int v;
+        /* Port addition (ZSS): the M.U.G.E.N version of target -- the redirected
+         * player, else the caller -- matching Ikemen's mugenVersion(major|minor).
+         *
+         * Ikemen normalizes: only exactly 1.0 and 1.1 are reported, and every
+         * other character (missing [Info] mugenversion, WinMugen 0.98, a
+         * date-style value) reports WinMugen as 0.5. This engine keeps the raw
+         * Version_Parse encoding, so 0.98 would otherwise report minor 9 and a
+         * missing value 0.0. The normalization is deliberately not applied to
+         * the engine's own g_game->compat_version comparisons: those must keep
+         * M.U.G.E.N 1.1b1's behaviour. A player with no character data reports
+         * 0.0, an unreachable state in the engine, rather than dereferencing. */
+        if (target->data==NULL) {
+            value.i=0;type=EXPR_INT;
+        } else {
+            v=target->data->mugenversion;
+            if (v==0x01000000 || v==0x01010000) {
+                value.i=(t->value ? (v>>16) : (v>>24))&255;
+            } else {
+                value.i=t->value ? 5 : 0;
+            }
+            type=EXPR_INT;
+        }
     } else if (t->id==TRIGGER_ZSS_JUGGLEPOINTS) {
         Player *victim;
         TargetEntry *entry;

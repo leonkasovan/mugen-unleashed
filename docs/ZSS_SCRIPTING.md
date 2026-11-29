@@ -151,6 +151,22 @@ ignorehitpause if HitPauseTime > 0 {
 
 `aiLevelF` is a float-valued AI trigger in ZSS. It uses the acting player's AI level (zero for a human in normal play), not the global difficulty setting. The normal CNS `AILevel` remains available.
 
+`mugenVersion(major)` and `mugenVersion(minor)` report the character's M.U.G.E.N version, matching Ikemen's trigger of the same name. Both are integers. They read the *redirected* player, so `enemy, mugenVersion(major)` compares the opponent's version, and the value is read at evaluation time, not when the file was compiled:
+
+```zss
+if mugenVersion(major) = 1 && mugenVersion(minor) = 1 {
+    ; M.U.G.E.N 1.1 path
+} else if mugenVersion(major) = 1 {
+    ; M.U.G.E.N 1.0 path
+} else {
+    ; WinMugen path
+}
+```
+
+Only exactly `1.0` and `1.1` keep their parts. Everything else normalizes to WinMugen, `major 0` and `minor 5`: a missing or absent `[Info] mugenversion`, `0.98`, a date-style value, or any version the engine does not know. Write `mugenVersion(major) = 0` rather than testing for a specific WinMugen minor if you only mean "not 1.x". This normalization belongs to the trigger alone; the engine's own compatibility checks still use the raw parsed value.
+
+A character with no loaded data reports `0` for both parts. The name is ZSS-only: the legacy CNS parser still rejects `mugenVersion` as an invalid trigger.
+
 Use maps for named numeric storage across ticks. Defaults are optional literals in the character DEF:
 
 ```ini
