@@ -25,7 +25,7 @@ rem    port\arm64\build.bat --upload        build, then copy to DEVICE
 rem    port\arm64\build.bat --device U@H --device-dir DIR --no-keep-old
 rem
 rem  WebM backgrounds build the pinned FFmpeg source by default (downloaded).
-rem  --no-video skips that dependency; --video explicitly enables it.
+rem  --no-video skips that dependency; there is no --video, since on is the default.
 rem
 rem  This port is GLES-only: linux-arm64's one backend is GLES 3.0, so
 rem  MUGEN_GLES=1 is always passed and there is no renderer flag. (The desktop-GL
@@ -83,7 +83,6 @@ if /I "!ARG!"=="--setup"    ( set "DO_SETUP=1" & set "CHECK_TOOLS=1" & shift & g
 if /I "!ARG!"=="--check-tools" ( set "CHECK_TOOLS=1" & shift & goto parse )
 if /I "!ARG!"=="--sysroot"  ( set "DO_SYSROOT=1" & shift & goto parse )
 if /I "!ARG!"=="--no-sysroot" ( set "SKIP_SYSROOT=1" & shift & goto parse )
-if /I "!ARG!"=="--video"    ( set "VIDEO_BG=1" & shift & goto parse )
 if /I "!ARG!"=="--no-video" ( set "VIDEO_BG=0" & shift & goto parse )
 if /I "!ARG!"=="--clean"    ( set "CLEAN=1" & shift & goto parse )
 if /I "!ARG!"=="--model3d"  ( set "MODEL3D=1" & shift & goto parse )
@@ -734,7 +733,7 @@ echo error: --gles was removed: this port is GLES-only, so there is no renderer 
 echo        (desktop GL is a different target: MUGEN_TARGET=linux-x64 / win32)
 exit /b 2
 :bad_ffmpeg
-echo error: --ffmpeg was renamed to --video
+echo error: --ffmpeg does not exist: WebM is built in unless --no-video is given
 exit /b 2
 :bad_model3d
 echo error: --model3d must be 0 or 1, not '%MODEL3D%'

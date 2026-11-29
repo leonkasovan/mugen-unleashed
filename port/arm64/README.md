@@ -17,9 +17,9 @@ port\arm64\build.bat             :: build
 ```
 
 `--check-tools` validates without building, `--jobs N` sets parallelism,
-`--debug` builds a debug binary, and `--video`/`--no-video`, `--model3d`/
-`--no-model3d`, `--no-shaderset`, `--data DIR`/`--no-data` adjust what is built
-and packaged.
+`--debug` builds a debug binary, and `--no-video`, `--model3d`/`--no-model3d`,
+`--no-shaderset`, `--data DIR`/`--no-data` adjust what is built and packaged.
+WebM backgrounds are on by default, so there is no `--video` to enable them.
 
 → `build/linux-arm64-aarch64-none-linux-gnu-sdl2/mugen-linux-arm64`
 (`mugen-linux-arm64-debug` with `--debug`)

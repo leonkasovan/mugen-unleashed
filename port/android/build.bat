@@ -99,7 +99,6 @@ if /I "!ARG!"=="--no-assets" ( set "PACK_ASSETS=0" & shift & goto parse )
 rem GLES 3.0 is the only renderer this port builds: the glTF model renderer has
 rem no desktop-GL path on Android, and packaging the System renderer instead
 rem would mean a second, untested native configuration.
-if /I "!ARG!"=="--video-bg" ( set "VIDEO_BG=1" & shift & goto parse )
 if /I "!ARG!"=="--no-video" ( set "VIDEO_BG=0" & shift & goto parse )
 if /I "!ARG!"=="--model3d" ( set "MODEL3D=1" & shift & goto parse )
 if /I "!ARG!"=="--no-model3d" ( set "MODEL3D=0" & shift & goto parse )
