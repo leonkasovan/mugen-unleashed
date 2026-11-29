@@ -20,6 +20,9 @@ output paths and verification. Run these from the repository root:
 | [Android](docs/BUILDING.md#android) | `port\android\build.bat` | `.\port\android\build.ps1` |
 | [PS Vita](docs/BUILDING.md#ps-vita) | `port\psvita\build.bat` | `.\port\psvita\build.ps1` |
 
+On Linux, `make MUGEN_ROLLBACK=1` enables experimental 1v1 GGPO rollback
+netplay. See [rollback setup and testing](docs/ROLLBACK.md).
+
 ## Game data and settings
 
 The engine requires a compatible game tree in `install/`; existing assets and

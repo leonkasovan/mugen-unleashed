@@ -11,6 +11,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "rollback.h"
 
 /* ------------------------------------------------------------------ player references */
 
@@ -553,12 +554,20 @@ int Match_Run(void)
      * Port addition: the heap side table costs a hash-chain walk per malloc and
      * free, and its consumers run at a match boundary. Suspend it for the match
      * loop only; everything either side of here keeps full accounting.
+     * Rollback needs live allocation identities to validate checkpoints.
      */
-    Memprof_Suspend();
+#ifdef MUGEN_ROLLBACK
+    int suspend_tracking = !Rollback_Requested();
+#else
+    int suspend_tracking = 1;
+#endif
+    if (suspend_tracking)
+        Memprof_Suspend();
     if (!Screen_Run(&screen)) {
         Error_Exit();
     }
-    Memprof_Resume();
+    if (suspend_tracking)
+        Memprof_Resume();
     done = screen.done;
     screen.result = done;
     if (screen.state != NULL) {

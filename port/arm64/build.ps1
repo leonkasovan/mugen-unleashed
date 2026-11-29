@@ -51,6 +51,9 @@
 .PARAMETER NoVideo
     Build without WebM backgrounds.
 
+.PARAMETER Rollback
+    Build with experimental GGPO rollback in a separate output tree.
+
 .PARAMETER Debug
     -O0 -g3 -DMUGEN_DEBUG into a separate tree.
 
@@ -90,6 +93,7 @@ param(
     [switch]$NoShaderSet,
     [switch]$Video,
     [switch]$NoVideo,
+    [switch]$Rollback,
     [switch]$Debug,
     [switch]$Upload,
     [string]$Device,
@@ -118,6 +122,7 @@ if ($NoModel3d)  { $argv.Add('--no-model3d') }
 if ($NoShaderSet) { $argv.Add('--no-shaderset') }
 if ($Video)      { $argv.Add('--video') }
 if ($NoVideo)    { $argv.Add('--no-video') }
+if ($Rollback)   { $argv.Add('--rollback') }
 if ($Debug)      { $argv.Add('--debug') }
 if ($Upload)     { $argv.Add('--upload') }
 if ($Device)     { $argv.Add('--device'); $argv.Add($Device) }
