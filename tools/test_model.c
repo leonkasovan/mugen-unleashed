@@ -5,12 +5,22 @@
 #include <stdarg.h>
 /* ModelGpu_Ensure: the basic-profile case asserts the upload refuses to rebuild. */
 #include "model_backend.h"
-#ifdef MUGEN_GLES
-#include "gles_render.h"
-
 /* This harness submits models directly with no queued sprites. */
+#if defined(MUGEN_GLES)
+#include "gles_render.h"
 void GlesBatch_Flush(void) {}
+#elif !defined(MUGEN_VITA_GL) && !defined(ANDROID_PORT)
+#include "glrender.h"
+void GlBatch_Flush(void) {}
 #endif
+
+/* File_Find shares a lookup helper with Sff_FindAndLoad, but model fixtures
+ * must never ask the sprite loader to open an SFF. */
+SpriteSet *Sff_Load(const char *path)
+{
+    (void)path;
+    abort();
+}
 
 /* The probe owns a native SDL2 context rather than an engine display. */
 #undef SDL_GL_SetAttribute

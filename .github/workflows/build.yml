@@ -345,19 +345,24 @@ jobs:
       # glibc 2.30 for the toolchain. The dependency tree is the published
       # arm64-sysroot.zip asset, checksum-verified by the script.
       - name: Build
-        shell: cmd
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          # Use curl directly on hosted runners instead of waiting for BITS
+          # stall retries before falling back to it.
+          MUGEN_NO_BITS: '1'
         run: |
-          set "PATH=%W64DEVKIT_DIR%\bin;%PATH%"
-          if not exist build\tmp mkdir build\tmp
-          call port\arm64\build.bat > build\tmp\port-arm64.log 2>&1
-          set "RC=%ERRORLEVEL%"
-          type build\tmp\port-arm64.log
-          if "%RC%"=="0" exit /b 0
-          rem The step log needs a login to read; an annotation does not. The
-          rem helper filters for the lines that name a cause -- GitHub keeps the
-          rem first ten annotations, so a plain tail would show only progress.
-          powershell -NoProfile -ExecutionPolicy Bypass -File tools\fail_annotations.ps1 -Log build\tmp\port-arm64.log
-          exit /b 1
+          $env:PATH = "$env:W64DEVKIT_DIR\bin;$env:PATH"
+          New-Item -ItemType Directory -Force build/tmp | Out-Null
+          $log = 'build/tmp/port-arm64.log'
+          # Merge stderr in cmd so compiler and downloader diagnostics are
+          # streamed live and also available for the failure annotations.
+          cmd.exe /d /c 'port\arm64\build.bat 2>&1' | Tee-Object -FilePath $log
+          $rc = $LASTEXITCODE
+          if ($rc -ne 0) {
+              & ./tools/fail_annotations.ps1 -Log $log
+              exit $rc
+          }
       # The GLES shaders and both configs are embedded in the binary now; the
       # platform overlay is written into data/ on first run. Only the stripped
       # executable and the docs are packaged.
