@@ -347,10 +347,6 @@ jobs:
       - name: Build
         shell: pwsh
         timeout-minutes: 45
-        env:
-          # Use curl directly on hosted runners instead of waiting for BITS
-          # stall retries before falling back to it.
-          MUGEN_NO_BITS: '1'
         run: |
           $env:PATH = "$env:W64DEVKIT_DIR\bin;$env:PATH"
           New-Item -ItemType Directory -Force build/tmp | Out-Null

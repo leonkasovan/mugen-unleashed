@@ -7,8 +7,10 @@ One entry point, `build.bat`, runs in **cmd.exe** and needs nothing
 but a devkit: it takes `make`, `sh`, `sed`, `grep` and `strings` from
 `w64devkit`/`x86devkit` and everything else from Windows itself (BITS for the
 downloads, or `curl.exe` where BITS is unavailable — see `tools/download.ps1` —
-PowerShell for the checksums, System32's bsdtar for the archives). The kit's
-busybox `sh` is handed to make as its `SHELL`, which is what lets the POSIX
+and PowerShell for the checksums). The devkit's BusyBox `tar` unpacks the
+9.2 `.tar.xz`; Windows' System32 `tar` handles ZIPs and is the fallback when
+the kit doesn't provide `tar.exe`. The kit's BusyBox `sh` is handed to make as
+its `SHELL`, which is what lets the POSIX
 recipes run without MSYS2 or Git Bash anywhere in the picture.
 
 ```bat

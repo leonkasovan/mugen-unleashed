@@ -236,11 +236,12 @@ DEVICE_PASS=ark port\arm64\build.bat --upload   # ... and copy to the device
 
 **`port\arm64\build.bat` is the same build for cmd.exe**, and it is the one to
 use on Windows if MSYS2/Git Bash is not wanted: it uses a devkit (`w64devkit`,
-else `x86devkit`) only for `make`, `sh`, `sed`, `grep`, `strings`, `md5sum`, and
-passes that busybox `sh` to make as `SHELL=` so the Makefile's POSIX recipes run
-without any MSYS layer. Downloads go through `tools\download.ps1` (BITS, then
-`curl.exe`, then `Invoke-WebRequest`), checksums are PowerShell `Get-FileHash`'s,
-and archives are unpacked by System32's bsdtar (`.zip` and `.tar.xz` both). It
+else `x86devkit`) for `make`, `sh`, `sed`, `grep`, `strings`, `md5sum` and
+`tar`, and passes that BusyBox `sh` to make as `SHELL=` so the Makefile's POSIX
+recipes run without any MSYS layer. Downloads go through `tools\download.ps1`
+(BITS, then `curl.exe`, then `Invoke-WebRequest`), and PowerShell `Get-FileHash`
+verifies checksums. The devkit's `tar` extracts the 9.2 `.tar.xz` when available;
+System32's bsdtar extracts ZIPs and is the fallback for older kits. The script
 takes the same flags; `--upload` needs `ssh` with a key or an
 interactive password (Windows has no `sshpass`).
 

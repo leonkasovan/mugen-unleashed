@@ -6,7 +6,8 @@ rem  Same job as the removed arm64 the MSYS2 build.sh that was removed, without 
 rem  shells used are the ones the w64devkit / x86devkit kits already carry
 rem  (busybox sh as make's SHELL). Everything else is what Windows ships:
 rem  BITS for the downloads (tools\download.ps1), PowerShell for the checksums,
-rem  and the System32 bsdtar for the archives (it reads .zip and .tar.xz alike).
+rem  and System32 bsdtar for ZIPs. The devkit's BusyBox tar unpacks the 9.2
+rem  toolchain's .tar.xz when available.
 rem
 rem    port\arm64\build.bat                 download anything missing, then build
 rem    port\arm64\build.bat --setup         download the toolchain, then stop
@@ -192,8 +193,8 @@ set "KITBIN=%KIT%\bin"
 set "KITBIN_FWD=%KITBIN:\=/%"
 set "PATH=%KITBIN%;%PATH%"
 
-rem PowerShell's certutil-free hashing, System32 bsdtar for the archives and
-rem BITS for the downloads: all three ship with Windows.
+rem PowerShell's certutil-free hashing, System32 bsdtar for ZIPs and BITS for
+rem the downloads: all three ship with Windows.
 for %%T in ("%SystemRoot%\System32\tar.exe") do if not exist "%%~fT" (
     echo error: %%~fT is missing; the archives need Windows' bundled bsdtar.
     exit /b 1
@@ -474,14 +475,25 @@ if errorlevel 1 (
 )
 exit /b 0
 
-rem :extract ARCHIVE DEST  -- System32 bsdtar reads .zip and .tar.xz alike
+rem :extract ARCHIVE DEST
 :extract
-if not exist "%~2" mkdir "%~2"
-"%SystemRoot%\System32\tar.exe" -xf "%~1" -C "%~2"
+if not exist "%~2" mkdir "%~2" || exit /b 1
+rem The verified 9.2 .tar.xz stalled in System32 tar on windows-2022.
+rem The pinned devkit tar handles its XZ stream and hard-linked binutils.
+rem Keep System32 tar for ZIPs and for older kits without the tar applet.
+set "UNPACKER=%SystemRoot%\System32\tar.exe"
+set "TAR_FLAGS=-xf"
+if /I "%~x1"==".xz" if exist "%KITBIN%\tar.exe" (
+    set "UNPACKER=%KITBIN%\tar.exe"
+    set "TAR_FLAGS=-xJf"
+)
+echo     extracting %~nx1 with "%UNPACKER%"
+"%UNPACKER%" %TAR_FLAGS% "%~1" -C "%~2"
 if errorlevel 1 (
     echo error: cannot unpack %~nx1
     exit /b 1
 )
+echo     extraction complete
 exit /b 0
 
 :try_kit
