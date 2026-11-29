@@ -136,7 +136,7 @@ SDK. A custom incomplete NDK path is rejected instead of being overwritten.
 | `SDL2_DEPS_DIR` | SDL2 prefix; default `build/android/sdl2/arm64-v8a` |
 | `SDL2_VER` | SDL2 release to build when the prefix is absent; default `2.32.10` |
 | `SDL2_COMPANION_DIR` | Mixer/TTF prefix; default `build/android/android-deps/arm64-v8a` |
-| `FFMPEG_DEPS_DIR` | FFmpeg prefix for `--video-bg`; default `build/android/ffmpeg/arm64-v8a` |
+| `FFMPEG_DEPS_DIR` | Optional shared FFmpeg prefix; otherwise the build uses the pinned source |
 | `GAME_DATA_DIR` | Game tree to copy; default repository `install/`, which is fetched from the release assets when a clone has none |
 
 The script normalizes its exported SDK roots so Gradle and sdkmanager use the
@@ -260,38 +260,11 @@ scene at the same resolution. With `[Debug] ShowFPS = 1`, compare `calls` and
 
 ### WebM backgrounds
 
-The Android build follows [ikemen-droid’s per-ABI native-library workflow](https://github.com/satan-1412/ikemen-droid/blob/502b72cd29ca8e926467f867582f0ef9bddadf24/README.md).
-Build the FFmpeg libraries separately, then let the Android Gradle Plugin
-package the four shared libraries imported by CMake into the arm64-v8a APK.
+WebM backgrounds are enabled by default. CMake builds the pinned FFmpeg source with the Android NDK and links it into `libmain.so`. On Windows, have the w64devkit `bin` directory available (root `build.bat /setup` installs the kit). Disable with `--no-video` or `-PmugenVideoBg=OFF` for direct Gradle builds.
 
-From the repository root on Linux, WSL or macOS, with the host's Android NDK
-and GNU Make available:
+A shared-library override is still supported: `port/android/tools/build_ffmpeg.sh` builds a prefix on a Linux/macOS NDK host. Point `FFMPEG_DEPS_DIR` (or the Gradle `ffmpegDepsDir` property) at the prefix; Gradle packages the imported shared libraries. Keep the prefix outside `app/src/main/jniLibs`.
 
-```sh
-git submodule update --init third_party/ffmpeg-7.1.5
-export ANDROID_NDK_HOME=/path/to/ndk/27.1.12297006
-sh port/android/tools/build_ffmpeg.sh
-```
-
-The script builds FFmpeg 7.1.5 for API 21 and installs headers and libraries
-under `build/android/ffmpeg/arm64-v8a`. Use that prefix from the Windows checkout
-or set `FFMPEG_DEPS_DIR` to the path where you copied it.
-
-```bat
-set "GAME_DATA_DIR=C:\Projects\mugen-data"
-port\android\build.bat --debug --video-bg
-```
-
-The PowerShell equivalent is `.\port\android\build.ps1 -Debug -VideoBg`.
-Both switches enable GLES. In a direct Gradle invocation, pass
-`-PmugenGles=ON -PmugenVideoBg=ON -PffmpegDepsDir=<prefix>` along with the usual
-SDL2 paths. CMake supplies the FFmpeg binaries to Gradle, so keep the prefix
-outside `app/src/main/jniLibs`.
-
-Use `RenderMode = OpenGL` and place the `.webm` beside the DEF that declares
-`type = video` and its relative `path`. The regular asset manifest includes
-the video when it is in the packaged game tree. Supported video codecs are VP8
-and VP9. Video plays silently and fits the existing render target.
+Place the `.webm` beside the DEF that declares `type = video` and its relative `path`. The regular asset manifest includes it when it is in the packaged game tree. See the [WebM setup and usage guide](../../docs/BUILDING.md#webm-video-backgrounds).
 
 ### The launcher icon
 

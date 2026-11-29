@@ -19,13 +19,16 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Install SDL2 development dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-mixer-dev libsdl2-ttf-dev libpng-dev zlib1g-dev libglu1-mesa-dev zip unzip
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libsdl2-mixer-dev libsdl2-ttf-dev libpng-dev zlib1g-dev libglu1-mesa-dev zip unzip ffmpeg
       - name: Build desktop GL and GLES
         run: |
           make -j2
           make -j2 MUGEN_GLES=1 BUILD=build/linux-gles
           python3 tools/check_sdl2_only.py --binary build/linux-x64-sdl2/mugen-linux-x64 --binary build/linux-gles/mugen-linux-x64
+          make check-webm
       - name: Run SDL2 regression tests
         env:
           SDL_VIDEODRIVER: offscreen

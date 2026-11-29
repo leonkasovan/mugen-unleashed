@@ -11,6 +11,9 @@ rem   build.bat /check      only verify what is installed, install nothing
 rem   build.bat /force      re-download and re-extract even if installed
 rem   build.bat /jobs N     parallel make jobs (default: the CPU count)
 rem   build.bat /clean      remove the build trees, build nothing
+rem   build.bat --model3d / --no-model3d   compile glTF stage models in/out
+rem   build.bat --no-shaderset             omit custom sprite effects
+rem   build.bat --no-video                 omit WebM backgrounds
 rem   build.bat /help
 rem
 rem Every flag is accepted in either spelling, /build32 and --build32 alike:
@@ -98,6 +101,8 @@ set "DO_BUILD64=0"
 set "DO_FORCE=0"
 set "DO_CHECK=0"
 set "DO_CLEAN=0"
+set "DO_SETUP=0"
+set "FEATURE_FLAG=0"
 set "JOBS=%NUMBER_OF_PROCESSORS%"
 set "FAILED="
 
@@ -167,16 +172,14 @@ for %%a in (%FLAGS%) do (
     if /i "%%~a"=="--build32" set "DO_BUILD32=1"
     if /i "%%~a"=="/build64" set "DO_BUILD64=1"
     if /i "%%~a"=="--build64" set "DO_BUILD64=1"
-    rem /setup is the "install, build nothing" form the port scripts have
-    rem (--setup in port\arm64, port\psvita and port\android). It is the same
-    rem state the script already reaches when no build flag is given, spelled
-    rem out so a caller -- CI builds the Android/Vita/arm64 ports and only wants
-    rem the kits on disk -- does not have to rely on that accident.
-    if /i "%%~a"=="/setup" (
-        set "DO_BUILD32=0"
-        set "DO_BUILD64=0"
-    )
-    if /i "%%~a"=="--setup" (
+    set "FLAG=%%~a"
+    if "!FLAG:~0,1!"=="/" set "FLAG=--!FLAG:~1!"
+    if /i "!FLAG!"=="--model3d"      ( set "MUGEN_MODEL3D=1" & set "FEATURE_FLAG=1" )
+    if /i "!FLAG!"=="--no-model3d"   ( set "MUGEN_MODEL3D=0" & set "FEATURE_FLAG=1" )
+    if /i "!FLAG!"=="--no-shaderset" ( set "MUGEN_SHADERSET=0" & set "FEATURE_FLAG=1" )
+    if /i "!FLAG!"=="--no-video"     ( set "MUGEN_VIDEO_BG=0" & set "FEATURE_FLAG=1" )
+    if /i "!FLAG!"=="--setup" (
+        set "DO_SETUP=1"
         set "DO_BUILD32=0"
         set "DO_BUILD64=0"
     )
@@ -201,6 +204,11 @@ for %%a in (%FLAGS%) do (
     if /i "%%~a"=="/help" goto :usage
     if /i "%%~a"=="-h" goto :usage
     if /i "%%~a"=="--help" goto :usage
+)
+rem Feature flags alone modify the default build, not setup-only mode.
+if "%FEATURE_FLAG%"=="1" if "%DO_SETUP%%DO_CHECK%%DO_CLEAN%%DO_BUILD32%%DO_BUILD64%"=="00000" (
+    set "DO_BUILD32=1"
+    set "DO_BUILD64=1"
 )
 
 echo.
@@ -341,6 +349,9 @@ echo   build.bat /check      only verify what is installed
 echo   build.bat /force      re-download and re-extract even if installed
 echo   build.bat /jobs N     parallel make jobs (default: the CPU count)
 echo   build.bat /clean      remove the build trees, build nothing
+echo   --model3d / --no-model3d   compile glTF stage models in/out
+echo   --no-shaderset             omit custom sprite effects
+echo   --no-video                 omit WebM backgrounds
 echo.
 echo Every flag takes /flag or --flag (/build32 and --build32 alike), so the
 echo spelling used by build.sh and the platform ports works here too.
@@ -674,8 +685,13 @@ if /i "%B_NAME%"=="win32" set "B_KIT=%X86DEVKIT_DIR%"
 echo.
 echo [build %B_NAME%] make -j%JOBS%
 call :set_env "%B_KIT%"
+if not "%MUGEN_VIDEO_BG%"=="0" if not exist "%ROOT%\third_party\ffmpeg-7.1.5\configure" (
+    git -C "%ROOT%" submodule update --init --depth 1 third_party/ffmpeg-7.1.5
+    if errorlevel 1 exit /b 1
+)
+set "B_SHELL=%B_KIT:\=/%/bin/sh.exe"
 pushd "%ROOT%"
-make -j%JOBS%
+make -j%JOBS% "SHELL=%B_SHELL%"
 set "B_RC=%ERRORLEVEL%"
 popd
 if not "%B_RC%"=="0" (
@@ -696,7 +712,7 @@ rem GLES shaders when that renderer is on, and fetches the default assets when
 rem install\ has no data yet.
 echo   installing into install\
 pushd "%ROOT%"
-make install
+make install "SHELL=%B_SHELL%"
 set "B_RC=%ERRORLEVEL%"
 popd
 if not "%B_RC%"=="0" (

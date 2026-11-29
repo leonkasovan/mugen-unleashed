@@ -40,8 +40,17 @@
     Release (-O2) with MUGEN_DEBUG diagnostics: batchprof and model counters in
     mugen.log. Defaults to build\psvita-profile.
 
+.PARAMETER Model3d
+    Enable basic glTF stage models (on by default).
+
 .PARAMETER NoModel3d
-    Compile 3D stage model support out (basic glTF profile is on by default).
+    Compile 3D stage model support out.
+
+.PARAMETER NoShaderSet
+    Build without custom ShaderSet sprite effects.
+
+.PARAMETER NoVideo
+    Build without WebM backgrounds.
 
 .PARAMETER Data
     M.U.G.E.N tree to pack into the VPK.
@@ -78,7 +87,10 @@ param(
     [int]$Jobs = 0,
     [switch]$Debug,
     [switch]$Profile,
+    [switch]$Model3d,
     [switch]$NoModel3d,
+    [switch]$NoShaderSet,
+    [switch]$NoVideo,
     [string]$Data,
     [switch]$NoData,
     [string]$TitleId,
@@ -104,7 +116,10 @@ if ($Clean)            { $argv.Add('--clean') }
 if ($Jobs -gt 0) { $argv.Add('--jobs'); $argv.Add("$Jobs") }
 if ($Debug)            { $argv.Add('--debug') }
 if ($Profile)          { $argv.Add('--profile') }
+if ($Model3d)          { $argv.Add('--model3d') }
 if ($NoModel3d)        { $argv.Add('--no-model3d') }
+if ($NoShaderSet)      { $argv.Add('--no-shaderset') }
+if ($NoVideo)          { $argv.Add('--no-video') }
 if ($Data)             { $argv.Add('--data'); $argv.Add($Data) }
 if ($NoData)           { $argv.Add('--no-data') }
 if ($TitleId)          { $argv.Add('--titleid'); $argv.Add($TitleId) }

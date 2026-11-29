@@ -5,6 +5,12 @@ ShaderSet applies a fragment shader to an individual 2D sprite draw. Set
 VitaGL. It uses the configured game resolution, including 640×480 on the
 RG351MP. System mode draws the original sprite.
 
+To turn off custom effects without rebuilding, set `ShaderSet = 0` under
+`[Video]` in `data/mugen.cfg` and restart. It defaults to `1`. To omit the
+feature from a build, use `--no-shaderset`. Either way, packs can still use
+ShaderSet syntax: the engine logs that custom effects are disabled when it
+encounters them and draws with the built-in shaders instead.
+
 ## Character setup
 
 Add the shader alias and relative path to the character DEF.

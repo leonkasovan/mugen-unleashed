@@ -39,6 +39,8 @@ typedef struct SpriteShaderQueueItem {
 extern const SpriteShaderState *g_spriteShaderDraw;
 int SpriteQueue_AddEffect(const SpriteQueueItem *item, SpriteQueue *q, const SpriteShaderState *effect);
 
+/* Startup-only setting; call before loading shader assets. */
+void SpriteShader_SetEnabled(int enabled);
 void SpriteShader_Load(void *owner, Ini *def, const char *dir, Stream *archive);
 void SpriteShader_FreeAssets(void *owner);
 unsigned SpriteShader_FindAsset(const void *owner, const char *name);

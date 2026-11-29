@@ -1,4 +1,4 @@
-/* mugen-unleashed: renders a decoded video using the engine's RGBA sprite path. */
+/* mugen-unleashed: renders decoded video through the GL and System sprite paths. */
 #ifdef MUGEN_VIDEO_BG
 #include "mugen.h"
 #include "video_bg.h"
@@ -7,9 +7,11 @@
 struct VideoBgLayer {
     VideoBg *video;
     SpriteSet *set;
+#if !defined(ANDROID_PORT) || defined(MUGEN_GLES)
     GlTex *texture;
     unsigned uploaded;
     int width, height;
+#endif
 };
 
 int VideoBgLayer_IsType(const char *type)
@@ -22,8 +24,7 @@ struct VideoBgLayer *VideoBgLayer_Open(Ini *ini, const char *dir)
     const char *file = Ini_GetValue(ini, "path");
     const char *loop = Ini_GetValue(ini, "loop");
     char path[0x208];
-    if (!file || !*file || strlen(file) + strlen(dir) + 2 > sizeof(path) ||
-        (g_renderMode != RENDER_OPENGL && g_renderMode != RENDER_OPENGL_SCREEN))
+    if (!file || !*file || strlen(file) + strlen(dir) + 2 > sizeof(path))
         return NULL;
     Path_Join(file, dir, path);
     struct VideoBgLayer *layer = calloc(1, sizeof(*layer));
@@ -50,8 +51,10 @@ void VideoBgLayer_Close(struct VideoBgLayer *layer)
     VideoBg_Close(layer->video);
     if (layer->set)
         SpriteSet_Free(layer->set);
+#if !defined(ANDROID_PORT) || defined(MUGEN_GLES)
     if (layer->texture)
         GlTex_Free(layer->texture);
+#endif
     free(layer);
 }
 
@@ -70,19 +73,12 @@ void VideoBgLayer_Draw(struct VideoBgLayer *layer, int ticks, float x, float y)
                                          g_targetWidth, g_targetHeight, &w, &h, &serial);
     if (!pixels)
         return;
-    if (!layer->texture)
-        layer->texture = GlTex_Create();
-    if (!layer->texture)
-        return;
-    if (!layer->texture->id || layer->uploaded != serial || layer->width != w || layer->height != h) {
-        if (!GlTex_UploadRGBA(h, w, layer->texture, pixels))
-            return;
-        layer->uploaded = serial;
-        layer->width = w;
-        layer->height = h;
-    }
     Sprite *sprite = KeyedArray_Get(layer->set->sprites, 0, 0);
-    sprite->pixels = layer->texture;
+    if (sprite->rows && (sprite->w != w || sprite->h != h)) {
+        free(sprite->rows);
+        sprite->rows = NULL;
+        sprite->owns_rows = 0;
+    }
     sprite->w = w;
     sprite->h = h;
     DrawParams dp = {0};
@@ -91,6 +87,32 @@ void VideoBgLayer_Draw(struct VideoBgLayer *layer, int ticks, float x, float y)
     dp.y = (g_targetHeight - h) * 0.5f + y;
     dp.scale_x = dp.scale_y = dp.scale2_x = dp.scale2_y = 1;
     dp.top_stretch = dp.bottom_stretch = dp.width_ratio = dp.alpha_src = 1;
-    Sprite_DrawGL(layer->set, 0, &dp);
+#if !defined(ANDROID_PORT) || defined(MUGEN_GLES)
+    if (g_renderMode == RENDER_OPENGL) {
+        if (!layer->texture)
+            layer->texture = GlTex_Create();
+        if (!layer->texture)
+            return;
+        if (!layer->texture->id || layer->uploaded != serial || layer->width != w || layer->height != h) {
+            if (!GlTex_UploadRGBA(h, w, layer->texture, pixels))
+                return;
+            layer->uploaded = serial;
+            layer->width = w;
+            layer->height = h;
+        }
+        sprite->format = SPRITE_FORMAT_TEXTURE;
+        sprite->pixels = layer->texture;
+        Sprite_DrawGL(layer->set, 0, &dp);
+        return;
+    }
+#endif
+    /* System and OpenGLScreen draw to a software target. The frame is
+     * borrowed only for this immediate draw. */
+    sprite->format = SPRITE_FORMAT_RAW;
+    if (!sprite->rows && !Sprite_InitRows(sprite))
+        return;
+    sprite->pixels = (void *)pixels;
+    Sprite_DrawSoft(layer->set, 0, &dp);
+    sprite->pixels = NULL;
 }
 #endif

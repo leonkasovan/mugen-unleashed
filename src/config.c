@@ -11,6 +11,7 @@
 #include "render_policy.h"
 #include "soundcache.h"
 #include "selectupdate.h"
+#include "sprite_shader.h"
 #include <errno.h>
 #include <ctype.h>
 
@@ -467,6 +468,12 @@ int Config_Load(void)
     Ini_GetInt(ini, "keepaspect", &g_game->keep_aspect);
     Ini_GetInt(ini, "filterindexed", &g_game->filter_indexed);
     Ini_GetInt(ini, "fullscreen", &g_game->fullscreen);
+    /* Port addition: turn off pack-defined effects without changing renderers. */
+    {
+        int shaderset;
+        Ini_GetIntDef(ini, "ShaderSet", &shaderset, 1);
+        SpriteShader_SetEnabled(shaderset);
+    }
 #ifdef MUGEN_GLES
     /* Port addition: runtime opt-in also works for APK launches. */
     {

@@ -24,12 +24,17 @@ FLAGS="$FLAGS -Isrc ${SDL_CFLAGS:-$(${PKG_CONFIG:-pkg-config} --cflags sdl2)} -i
 FLAGS="$FLAGS -Ithird_party/glad-2.1 -Ithird_party/minizip-0.15 -Ithird_party/libpng-1.2.38"
 FLAGS="$FLAGS -Ithird_party/lua-5.1.4/src -Ithird_party/libresample/include"
 # Some PE linkers keep references from unused functions despite gc-sections.
+# Use serial LTO so the tiny link does not require a compatible make on PATH.
 case "$($CC -dumpmachine)" in
-    *mingw*) FLAGS="$FLAGS -flto=auto" ;;
+    *mingw*) FLAGS="$FLAGS -flto=1" ;;
 esac
 SAN=""
 if [ "${SANITIZE:-0}" = 1 ]; then SAN="-fsanitize=address,undefined -fno-omit-frame-pointer"; fi
-# shellcheck disable=SC2086
-$CC $FLAGS $SAN tools/test_shader_slots.c src/explod.c src/sprite_shader.c \
-    -Wl,--gc-sections ${LDFLAGS:-} -lm -o "$OUT/test_shader_slots"
-${RUNNER:-} "$OUT/test_shader_slots"
+for mode in enabled disabled; do
+    defs=""
+    if [ "$mode" = disabled ]; then defs="-DMUGEN_NO_SHADERSET"; fi
+    # shellcheck disable=SC2086
+    $CC $FLAGS $SAN $defs tools/test_shader_slots.c src/explod.c src/sprite_shader.c \
+        -Wl,--gc-sections ${LDFLAGS:-} -lm -o "$OUT/test_shader_slots-$mode"
+    ${RUNNER:-} "$OUT/test_shader_slots-$mode"
+done

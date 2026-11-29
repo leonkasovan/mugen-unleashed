@@ -39,11 +39,19 @@
     Package no game data.
 
 .PARAMETER Model3d
-    Opt-in glTF renderer; implies the GLES renderer (build.bat rewrites --model3d
-    into --gles).
+    Enable glTF stage models (off by default on Android).
+
+.PARAMETER NoModel3d
+    Build without glTF stage models.
+
+.PARAMETER NoShaderSet
+    Build without custom ShaderSet sprite effects.
 
 .PARAMETER VideoBg
-    Enable WebM backgrounds from a prepared Android FFmpeg prefix.
+    Explicitly enable WebM backgrounds (already on by default).
+
+.PARAMETER NoVideo
+    Build without WebM backgrounds.
 
 .EXAMPLE
     .\build.ps1 -CheckTools
@@ -71,7 +79,10 @@ param(
     [switch]$Debug,
     [switch]$NoAssets,
     [switch]$Model3d,
-    [switch]$VideoBg
+    [switch]$NoModel3d,
+    [switch]$NoShaderSet,
+    [switch]$VideoBg,
+    [switch]$NoVideo
 )
 
 $ErrorActionPreference = 'Stop'
@@ -92,12 +103,11 @@ if ($Clean)         { $argv.Add('--clean') }
 
 if ($Debug)         { $argv.Add('--debug') }
 if ($NoAssets)      { $argv.Add('--no-assets') }
-# PowerShell comments, not batch ones: this file is parsed by PowerShell, which
-# does not know `rem` and aborts before build.bat is reached (with
-# $ErrorActionPreference = 'Stop' the first one is a terminating error).
-# --model3d implies --gles in build.bat, which is why no -Gles switch exists.
 if ($Model3d)       { $argv.Add('--model3d') }
+if ($NoModel3d)     { $argv.Add('--no-model3d') }
+if ($NoShaderSet)   { $argv.Add('--no-shaderset') }
 if ($VideoBg)       { $argv.Add('--video-bg') }
+if ($NoVideo)       { $argv.Add('--no-video') }
 if ($args)          { $argv.AddRange([string[]]$args) }
 
 Write-Host "==> $bat $($argv -join ' ')" -ForegroundColor DarkGray

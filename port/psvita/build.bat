@@ -13,6 +13,8 @@ rem    port\psvita\build.bat --setup        install VitaSDK and its packages
 rem    port\psvita\build.bat --check-tools  report what is present, build nothing
 rem    port\psvita\build.bat --clean        remove this port's build output
 rem    port\psvita\build.bat --jobs N       parallel build jobs (default: CPU count)
+rem    port\psvita\build.bat --no-video     disable WebM backgrounds (on by default)
+rem    port\psvita\build.bat --no-shaderset omit custom sprite effects
 rem    port\psvita\build.bat --model3d      basic glTF profile (on by default)
 rem    port\psvita\build.bat --no-model3d   compile model support out; the profile
 rem                                         is restricted and hardware
@@ -122,6 +124,8 @@ set "DATA_ARG=0"
 set "DATA_DIR="
 set "TITLEID=MUGEN0001"
 set "MODEL3D=ON"
+set "SHADERSET=ON"
+set "VIDEO_BG=ON"
 set "GL_SELFTEST=OFF"
 rem CMake caches option() values, so the gamma choice must be forwarded on every
 rem run, not only when a flag is given: otherwise "--no-fast-gamma" then a plain
@@ -162,6 +166,8 @@ if /I "!ARG!"=="--profile"           ( set "PROFILE=1" & shift & goto parse )
 if /I "!ARG!"=="--gl-selftest"       ( set "GL_SELFTEST=ON" & shift & goto parse )
 if /I "!ARG!"=="--model3d"           ( set "MODEL3D=ON" & shift & goto parse )
 if /I "!ARG!"=="--no-model3d"        ( set "MODEL3D=OFF" & shift & goto parse )
+if /I "!ARG!"=="--no-shaderset"      ( set "SHADERSET=OFF" & shift & goto parse )
+if /I "!ARG!"=="--no-video"          ( set "VIDEO_BG=OFF" & shift & goto parse )
 if /I "!ARG!"=="--render-cache"      ( set "RENDER_CACHE=ON" & shift & goto parse )
 if /I "!ARG!"=="--no-render-cache"   ( set "RENDER_CACHE=OFF" & shift & goto parse )
 if /I "!ARG!"=="--fast-gamma"        ( set "FAST_GAMMA=ON" & shift & goto parse )
@@ -462,7 +468,7 @@ rem CMake as empty, so a cached path from an earlier configure cannot survive a
 rem run that asked for the tree's own config.
 set "CMAKE_ARGS=%CMAKE_ARGS% "-DMUGEN_VITA_GAME_CFG=%GAME_CFG_FWD%""
 set "CMAKE_ARGS=%CMAKE_ARGS% "-DMUGEN_VITA_GL_SELFTEST=%GL_SELFTEST%""
-set "CMAKE_ARGS=%CMAKE_ARGS% "-DMUGEN_MODEL3D=%MODEL3D%""
+set "CMAKE_ARGS=%CMAKE_ARGS% "-DMUGEN_MODEL3D=%MODEL3D%" "-DMUGEN_SHADERSET=%SHADERSET%" "-DMUGEN_VIDEO_BG=%VIDEO_BG%""
 set "CMAKE_ARGS=%CMAKE_ARGS% "-DMUGEN_VITA_CFG=%CFG_ARG%""
 rem The resolved default is passed on every build so the VPK keeps its bundled
 rem module; an empty value is what --no-shader-compiler asks for, and it clears
@@ -491,6 +497,10 @@ rem rather than by removing the code keeps the removed psvita the MSYS2 build.sh
 rem derive new artwork from res\icons while this entry point needs no Python.
 set "CMAKE_ARGS=%CMAKE_ARGS% "-DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON""
 
+if "%VIDEO_BG%"=="ON" if not exist "%ROOT%\third_party\ffmpeg-7.1.5\configure" (
+    git -C "%ROOT%" submodule update --init --depth 1 third_party/ffmpeg-7.1.5
+    if errorlevel 1 goto fail
+)
 cmake.exe %CMAKE_ARGS%
 if errorlevel 1 goto configure_failed
 
@@ -659,6 +669,7 @@ set "NEED_KIT=0"
 where cmake.exe >nul 2>&1 || set "NEED_KIT=1"
 where pkg-config.exe >nul 2>&1 || set "NEED_KIT=1"
 where ninja.exe >nul 2>&1 || where make.exe >nul 2>&1 || set "NEED_KIT=1"
+if "%VIDEO_BG%"=="ON" where make.exe >nul 2>&1 || set "NEED_KIT=1"
 exit /b 0
 
 rem ============================================================ install steps
@@ -1054,12 +1065,12 @@ rem ===================================================================== usage
 rem The header block at the top of this file, minus its "rem" prefixes: the
 rem same help text the MSYS2 build.sh that was removed printed, so the two cannot drift apart.
 set /a BANNERS=0
-for /f "usebackq delims=" %%L in (`findstr /n /r "^rem" "%~f0"`) do (
+for /f "usebackq delims=" %%L in (`findstr /n /r "^rem" "%PORTDIR%\build.bat"`) do (
     set "L=%%L"
     set "L=!L:*:=!"
     if !BANNERS! LSS 2 (
         echo(!L:~3!
-        echo !L! | findstr /b /c:"rem ===" >nul && set /a BANNERS+=1
+        if "!L:~0,7!"=="rem ===" set /a BANNERS+=1
     )
 )
 exit /b 0

@@ -1,7 +1,34 @@
+/* mugen-unleashed: pack-defined sprite effects (separate from stock shaders). */
 #include "mugen.h"
 #include "sprite_shader.h"
 #include "shader_src.h"
 
+const SpriteShaderState *g_spriteShaderDraw;
+static SDL_atomic_t disabled_warning;
+#ifdef MUGEN_NO_SHADERSET
+#define shaders_enabled 0
+#define SHADERSET_DISABLED_REASON "in this build"
+#else
+static int shaders_enabled = 1;
+#define SHADERSET_DISABLED_REASON "by [Video] ShaderSet = 0"
+#endif
+
+/* Config_Load calls this at startup, before precache or rendering. */
+void SpriteShader_SetEnabled(int enabled)
+{
+#ifndef MUGEN_NO_SHADERSET
+    shaders_enabled = enabled != 0;
+#endif
+}
+
+static int AllowShaderSet(int requested)
+{
+    if (!shaders_enabled && requested && SDL_AtomicCAS(&disabled_warning, 0, 1))
+        Log_Printf("ShaderSet: disabled " SHADERSET_DISABLED_REASON "; drawing without custom effects\n");
+    return shaders_enabled;
+}
+
+#ifndef MUGEN_NO_SHADERSET
 /* Assets are loaded by character precache too. The active character or stage
  * owns the asset for the lifetime of each simulation/draw reference. */
 struct SpriteShaderAsset {
@@ -36,8 +63,8 @@ typedef struct ShaderBinding {
 
 #define SHADER_BUCKETS 64
 static ShaderBinding *bindings[SHADER_BUCKETS];
-const SpriteShaderState *g_spriteShaderDraw;
 static const SpriteShaderAsset *draw_asset;
+#endif
 
 static char *CopyTrimmed(const char *text, size_t length)
 {
@@ -59,6 +86,7 @@ static char *CopyTrimmed(const char *text, size_t length)
     return out;
 }
 
+#ifndef MUGEN_NO_SHADERSET
 static void FreeAsset(SpriteShaderAsset *asset)
 {
     free(asset->name);
@@ -67,11 +95,9 @@ static void FreeAsset(SpriteShaderAsset *asset)
     free(asset);
 }
 
-void SpriteShader_Load(void *owner, Ini *def, const char *dir, Stream *archive)
+static void LoadAssets(void *owner, Ini *def, const char *dir, Stream *archive)
 {
     const char *line;
-    if (Ini_SelectGroup(def, "Shaders") == -1)
-        return;
     while ((line = Ini_NextLine(def)) != NULL) {
         const char *equals = strchr(line, '=');
         if (equals == NULL)
@@ -185,6 +211,17 @@ const char *SpriteShader_AssetPath(const SpriteShaderAsset *asset)
     return asset->path;
 }
 
+#endif
+
+void SpriteShader_Load(void *owner, Ini *def, const char *dir, Stream *archive)
+{
+    if (Ini_SelectGroup(def, "Shaders") == -1 || !AllowShaderSet(1))
+        return;
+#ifndef MUGEN_NO_SHADERSET
+    LoadAssets(owner, def, dir, archive);
+#endif
+}
+
 static const char *Field(Ini *ini, const char *prefix, const char *name)
 {
     char field[64];
@@ -289,6 +326,7 @@ void SpriteShader_FreeParams(SpriteShaderParams *params)
     }
 }
 
+#ifndef MUGEN_NO_SHADERSET
 static ShaderBinding **Binding(const void *object)
 {
     ShaderBinding **entry = &bindings[((uintptr_t)object >> 4) % SHADER_BUCKETS];
@@ -299,6 +337,8 @@ static ShaderBinding **Binding(const void *object)
 
 const SpriteShaderState *SpriteShader_Get(const void *object)
 {
+    if (!shaders_enabled)
+        return NULL;
     ShaderBinding *binding = *Binding(object);
     return binding && binding->state.asset ? &binding->state : NULL;
 }
@@ -418,12 +458,13 @@ void SpriteShader_Apply(const void *object, const void *owner, Player *p,
                         const SpriteShaderParams *params, ExprEvalCtx *frame,
                         int time, unsigned inherit)
 {
-    ApplyEffect(object, owner, p, params, frame, time, inherit, 1);
+    if (AllowShaderSet(1))
+        ApplyEffect(object, owner, p, params, frame, time, inherit, 1);
 }
 
 void SpriteShader_ApplyObject(const void *object, Player *p, const SpriteShaderParams *params, ExprEvalCtx *frame)
 {
-    if (!params || !params->configured)
+    if (!params || !params->configured || !AllowShaderSet(1))
         return;
     const SpriteShaderState *current = SpriteShader_Get(object);
     int time = Expr_EvalIntCtx(p, &params->duration, 0, frame);
@@ -454,7 +495,7 @@ static ShaderBinding *Store(const void *object, const SpriteShaderState *state)
 
 void SpriteShader_Inherit(const void *object, const SpriteShaderState *state)
 {
-    if (state)
+    if (state && shaders_enabled)
         Store(object, state);
     else
         SpriteShader_Clear(object);
@@ -469,7 +510,8 @@ const SpriteShaderState *SpriteShader_Pass(const void *object, unsigned pass)
 void SpriteShader_ReadStage(const void *object, Bg *bg, Ini *ini, const char *prefix, int baseline)
 {
     const char *name = Field(ini, prefix, "name");
-    if (!name && baseline) return;
+    if ((!name && baseline) || !AllowShaderSet(!baseline || (name && *name)))
+        return;
     SpriteShaderState state = {0};
     if (name) {
         char *alias = CopyTrimmed(name, strlen(name));
@@ -568,7 +610,7 @@ void SpriteShader_StageTick(const void *object, int enabled)
 
 void SpriteShader_Draw(SpriteSet *set, int index, const DrawParams *dp, const SpriteShaderState *effect)
 {
-    if (!effect && !g_spriteShaderDraw) {
+    if (!shaders_enabled || (!effect && !g_spriteShaderDraw)) {
         Sprite_Draw(set, index, dp);
         return;
     }
@@ -810,4 +852,49 @@ void SpriteShader_FreeTextures(void)
         effect_textures[i] = NULL;
     }
 }
-#endif
+#endif /* GL renderer available */
+#else /* MUGEN_NO_SHADERSET */
+
+/* Keep the controllers and their parameters loadable, but omit all custom
+ * assets, bindings, shader synthesis and auxiliary texture handling. */
+void SpriteShader_FreeAssets(void *owner) {}
+unsigned SpriteShader_FindAsset(const void *owner, const char *name) { return 0; }
+const SpriteShaderAsset *SpriteShader_DrawAsset(void) { return NULL; }
+unsigned SpriteShader_ProgramId(const SpriteShaderAsset *asset) { return 0; }
+float SpriteShader_Aspect(void) { return 1.0f; }
+void SpriteShader_BindResources(const int textures[2], int grab) {}
+void SpriteShader_FreeTextures(void) {}
+const char *SpriteShader_AssetPath(const SpriteShaderAsset *asset) { return NULL; }
+char *SpriteShader_Fragment(const char *base, const SpriteShaderAsset *asset, const char *coord) { return NULL; }
+const SpriteShaderState *SpriteShader_Get(const void *object) { return NULL; }
+const SpriteShaderState *SpriteShader_Pass(const void *object, unsigned pass) { return NULL; }
+void SpriteShader_Clear(const void *object) {}
+void SpriteShader_Tick(const void *object) {}
+void SpriteShader_Inherit(const void *object, const SpriteShaderState *state) {}
+void SpriteShader_StageOverride(const void *object, const void *controller) {}
+void SpriteShader_StageTick(const void *object, int enabled) {}
+void SpriteShader_StageReset(const void *object) {}
+
+void SpriteShader_Apply(const void *object, const void *owner, Player *p,
+                        const SpriteShaderParams *params, ExprEvalCtx *frame,
+                        int time, unsigned inherit)
+{
+    AllowShaderSet(1);
+}
+
+void SpriteShader_ApplyObject(const void *object, Player *p, const SpriteShaderParams *params, ExprEvalCtx *frame)
+{
+    AllowShaderSet(params && params->configured);
+}
+
+void SpriteShader_ReadStage(const void *object, Bg *bg, Ini *ini, const char *prefix, int baseline)
+{
+    const char *name = Field(ini, prefix, "name");
+    AllowShaderSet(!baseline || (name && *name));
+}
+
+void SpriteShader_Draw(SpriteSet *set, int index, const DrawParams *dp, const SpriteShaderState *effect)
+{
+    Sprite_Draw(set, index, dp);
+}
+#endif /* MUGEN_NO_SHADERSET */

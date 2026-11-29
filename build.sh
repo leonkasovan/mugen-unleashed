@@ -6,6 +6,9 @@
 #   ./build.sh --build      the same thing, spelled out
 #   ./build.sh --setup      verify and fetch only, build nothing
 #   ./build.sh --check      only verify what is installed, install nothing
+#   ./build.sh --model3d / --no-model3d   compile glTF stage models in/out
+#   ./build.sh --no-shaderset             omit custom sprite effects
+#   ./build.sh --no-video                 omit WebM backgrounds
 #   ./build.sh --debug      unoptimised build with debug info, in its own tree;
 #                           the output gains a -debug suffix
 #   ./build.sh --jobs N     parallel jobs (default: the CPU count)
@@ -93,7 +96,11 @@ while [ $# -gt 0 ]; do
         --build)   MODE=build ;;
         --setup)   MODE=setup ;;
         --check)   MODE=check ;;
-        --debug)   DEBUG_BUILD=1 ;;
+        --debug)          DEBUG_BUILD=1 ;;
+        --model3d)        export MUGEN_MODEL3D=1 ;;
+        --no-model3d)     export MUGEN_MODEL3D=0 ;;
+        --no-shaderset)   export MUGEN_SHADERSET=0 ;;
+        --no-video)       export MUGEN_VIDEO_BG=0 ;;
         --jobs)    [ $# -ge 2 ] || fail "--jobs requires a number"
                    JOBS=$2
                    shift ;;
@@ -312,6 +319,10 @@ run_make() {
 }
 
 say "build $TARGET_NAME"
+if [ "${MUGEN_VIDEO_BG:-1}" = 1 ] && [ ! -f third_party/ffmpeg-7.1.5/configure ]; then
+    git submodule update --init --depth 1 third_party/ffmpeg-7.1.5 ||
+        fail 'FFmpeg source unavailable; use MUGEN_VIDEO_BG=0 to build without WebM'
+fi
 info "make -j$JOBS"
 if ! run_make; then
     fail "the $TARGET_NAME build failed"

@@ -729,6 +729,16 @@ ifeq ($(MUGEN_MODEL3D),1)
 endif
 CONFIG_ID += model3d=$(MUGEN_MODEL3D)
 
+# Custom sprite effects are independent of the built-in renderer shaders.
+MUGEN_SHADERSET ?= 1
+ifneq ($(filter-out 0 1,$(MUGEN_SHADERSET)),)
+  $(error MUGEN_SHADERSET must be 0 or 1)
+endif
+ifeq ($(MUGEN_SHADERSET),0)
+  ENGINE_DEFS += -DMUGEN_NO_SHADERSET
+endif
+CONFIG_ID += shaderset=$(MUGEN_SHADERSET)
+
 # SANITIZE=address (or undefined,thread) instruments the engine and links the
 # runtime. Used while bringing up a new platform; not for shipping builds.
 ifneq ($(SANITIZE),)
@@ -776,26 +786,23 @@ CPPFLAGS += $(CROSS_CPPFLAGS) \
             -I$(TP_DIR)/lz4 \
             $(PKG_CFLAGS) $(SDL_CFLAGS)
 
-# mugen-unleashed: local WebM backgrounds in the Linux GLES build.
-MUGEN_VIDEO_BG ?= $(if $(and $(filter linux-arm64,$(MUGEN_TARGET)),$(filter 1,$(MUGEN_GLES))),1,0)
+# mugen-unleashed: local WebM backgrounds on all renderers.
+MUGEN_VIDEO_BG ?= 1
 ifeq ($(MUGEN_VIDEO_BG),1)
-  ifneq ($(MUGEN_GLES),1)
-    $(error MUGEN_VIDEO_BG=1 requires MUGEN_GLES=1)
-  endif
-  ifeq ($(filter linux-%,$(MUGEN_TARGET)),)
-    $(error MUGEN_VIDEO_BG=1 requires Linux)
-  endif
   FFMPEG_SRC := $(abspath $(TP_DIR)/ffmpeg-7.1.5)
   FFMPEG_BUILD := $(abspath $(BUILD)/ffmpeg)
   FFMPEG_STAMP := $(FFMPEG_BUILD)/built
+  FFMPEG_CONFIG := $(BUILD)/.ffmpeg-config
+  # Pair native Windows make with its devkit shell even from a Git Bash prompt;
+  # otherwise FFmpeg can generate /c/... paths that native make cannot read.
+  FFMPEG_SHELL := $(or $(wildcard $(dir $(MAKE_COMMAND))sh.exe),$(SHELL))
   FFMPEG_LIBS := $(foreach lib,avformat avcodec swscale avutil,$(FFMPEG_BUILD)/lib$(lib)/lib$(lib).a)
-  ifneq ($(strip $(CROSS_COMPILE)),)
-    ifneq ($(MUGEN_TARGET),linux-arm64)
-      $(error Cross-building video backgrounds requires the ARM64 toolchain)
-    endif
-    FFMPEG_ARCH_FLAGS := --enable-cross-compile --arch=aarch64 --target-os=linux --cross-prefix="$(CROSS_COMPILE)"
-  else ifneq ($(filter linux-x64 linux-x86,$(MUGEN_TARGET)),)
-    FFMPEG_ARCH_FLAGS := --disable-x86asm
+  FFMPEG_LINK := $(FFMPEG_LIBS) -lm
+  ifeq ($(MUGEN_FAMILY),win32)
+    FFMPEG_ARCH_FLAGS := --target-os=mingw32 --arch=$(if $(filter win64,$(MUGEN_TARGET)),x86_64,x86) --disable-pthreads
+    FFMPEG_LINK += -lbcrypt
+  else ifneq ($(strip $(CROSS_COMPILE)),)
+    FFMPEG_ARCH_FLAGS := --enable-cross-compile --target-os=linux --arch=$(firstword $(subst -, ,$(TRIPLE))) --cross-prefix="$(CROSS_COMPILE)"
   endif
   ENGINE_DEFS += -DMUGEN_VIDEO_BG
   CPPFLAGS += -I$(FFMPEG_BUILD) -I$(FFMPEG_SRC)
@@ -923,7 +930,7 @@ $(TARGET): $(ENGINE_OBJS) $(RC_OBJ) $(TP_LIBS) $(FFMPEG_STAMP)
 	    $(PLAT_LDFLAGS) $(CROSS_LDFLAGS) \
 	    -L$(LIB_DIR) -llua -lresample \
 	    $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) \
-	    $(FFMPEG_LIBS) $(if $(FFMPEG_LIBS),-lm) $(PKG_LIBS) $(SYS_LIBS) \
+	    $(FFMPEG_LINK) $(PKG_LIBS) $(SYS_LIBS) \
 	    $(LINK_MODE)
 
 # --- the engine -------------------------------------------------------------
@@ -955,29 +962,20 @@ $(OBJ_DIR)/src/%.o: $(SRC_DIR)/%.c $(CONFIG_STAMP)
 ifeq ($(MUGEN_VIDEO_BG),1)
 $(OBJ_DIR)/src/video_bg.o: $(FFMPEG_STAMP)
 
-# FFmpeg's configure probes create temporary symlinks and compile tests via
-# mktemp. With TMPDIR unset that is the Windows user temp directory, which this
-# project must not write to (AGENTS.md, "keep temporary files inside the
-# project") -- and on this host the probe symlink is refused outright, printing
-# "ln: .../Temp/name_XXXX: Permission denied" on every configure. Pointing
-# TMPDIR at $(BUILD)/tmp keeps them inside the repository and silences the
-# noise. It is created here because configure runs before anything else does.
-FFMPEG_TMP := $(abspath $(BUILD)/tmp/ffmpeg)
+# Build FFmpeg again when its own target/compiler changes, not when an
+# unrelated engine setting (model profiles, DEBUG, etc.) changes.
+$(FFMPEG_CONFIG): FORCE
+	$(Q)mkdir -p $(dir $@)
+	$(Q)printf '%s\n' '$(TRIPLE) $(CC) $(ARCHFLAGS) $(FFMPEG_ARCH_FLAGS)' > "$@.tmp"
+	$(Q)cmp -s "$@.tmp" "$@" && rm -f "$@.tmp" || mv -f "$@.tmp" "$@"
 
-$(FFMPEG_STAMP): $(CONFIG_STAMP) $(wildcard $(FFMPEG_SRC)/configure) Makefile
-	$(Q)test -f "$(FFMPEG_SRC)/configure" || { echo "Run git submodule update --init third_party/ffmpeg-7.1.5"; exit 1; }
+$(FFMPEG_STAMP): $(FFMPEG_CONFIG) $(wildcard $(FFMPEG_SRC)/configure) tools/configure_webm.sh
 	@echo "  BUILD   FFmpeg (WebM)"
 	$(Q)rm -rf "$(FFMPEG_BUILD)"
-	$(Q)mkdir -p "$(FFMPEG_BUILD)" "$(FFMPEG_TMP)"
-	$(Q)cd "$(FFMPEG_BUILD)" && TMPDIR="$(FFMPEG_TMP)" TMP="$(FFMPEG_TMP)" TEMP="$(FFMPEG_TMP)" \
-	    "$(FFMPEG_SRC)/configure" $(FFMPEG_ARCH_FLAGS) \
-	    --cc="$(CC)" --extra-cflags="$(ARCHFLAGS)" --disable-everything \
-	    --disable-autodetect --disable-programs --disable-doc --disable-network \
-	    --disable-avdevice --disable-avfilter --disable-swresample --disable-postproc \
-	    --disable-shared --enable-static --disable-debug \
-	    --enable-protocol=file --enable-demuxer=matroska --enable-decoder=vp8,vp9 \
-	    --enable-parser=vp8,vp9
-	$(Q)$(MAKE) -C "$(FFMPEG_BUILD)" TMPDIR="$(FFMPEG_TMP)" TMP="$(FFMPEG_TMP)" TEMP="$(FFMPEG_TMP)"
+	$(Q)mkdir -p "$(FFMPEG_BUILD)"
+	$(Q)cd "$(FFMPEG_BUILD)" && "$(FFMPEG_SHELL)" "$(abspath tools/configure_webm.sh)" "$(FFMPEG_SRC)" "$(FFMPEG_SHELL)" \
+	    $(FFMPEG_ARCH_FLAGS) --cc="$(CC)" --extra-cflags="$(ARCHFLAGS)"
+	$(Q)$(MAKE) -C "$(FFMPEG_BUILD)" -s V=1 SHELL="$(FFMPEG_SHELL)" TMPDIR=./tmp TMP=./tmp TEMP=./tmp
 	$(Q)touch "$@"
 endif
 
@@ -1277,20 +1275,33 @@ $(SFF3_TEST_DIR)/probe.o: tools/test_sff3_engine.c $(CONFIG_STAMP)
 	$(Q)$(CC) $(ENGINE_CFLAGS) $(CPPFLAGS) -MMD -MP -c $< -o $@
 -include $(SFF3_TEST_DIR)/main.d $(SFF3_TEST_DIR)/probe.d
 SFF3_PROBE_OBJS := $(filter-out $(OBJ_DIR)/src/main.o $(OBJ_DIR)/src/platform_main_win32.o,$(ENGINE_OBJS)) $(SFF3_TEST_DIR)/main.o $(SFF3_TEST_DIR)/probe.o
-$(SFF3_PROBE): $(SFF3_PROBE_OBJS) $(TP_LIBS)
-	$(Q)$(CC) $(ARCHFLAGS) -o $@ $(SFF3_PROBE_OBJS) $(PLAT_LDFLAGS) $(CROSS_LDFLAGS) -L$(LIB_DIR) -llua -lresample $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) $(PKG_LIBS) $(SYS_LIBS) $(LINK_MODE) $(if $(filter win32,$(MUGEN_FAMILY)),-mconsole)
+$(SFF3_PROBE): $(SFF3_PROBE_OBJS) $(TP_LIBS) $(FFMPEG_STAMP)
+	$(Q)$(CC) $(ARCHFLAGS) -o $@ $(SFF3_PROBE_OBJS) $(PLAT_LDFLAGS) $(CROSS_LDFLAGS) -L$(LIB_DIR) -llua -lresample $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) $(FFMPEG_LINK) $(PKG_LIBS) $(SYS_LIBS) $(LINK_MODE) $(if $(filter win32,$(MUGEN_FAMILY)),-mconsole)
 sff3-probe: $(SFF3_PROBE)
 .PHONY: sff3-probe
+
+ifeq ($(MUGEN_VIDEO_BG),1)
+WEBM_TEST := $(BUILD)/test-webm$(if $(filter win32,$(MUGEN_FAMILY)),.exe)
+WEBM_TEST_OBJS := $(filter-out $(OBJ_DIR)/src/main.o $(OBJ_DIR)/src/platform_main_win32.o,$(ENGINE_OBJS)) $(SFF3_TEST_DIR)/main.o
+$(WEBM_TEST): tools/test_webm.c $(WEBM_TEST_OBJS) $(TP_LIBS) $(FFMPEG_STAMP)
+	$(Q)$(CC) $(ENGINE_CFLAGS) $(CPPFLAGS) -o "$@" $< $(WEBM_TEST_OBJS) \
+	    $(PLAT_LDFLAGS) $(CROSS_LDFLAGS) $(TP_LIBS) $(FFMPEG_LINK) $(PKG_LIBS) $(SYS_LIBS) \
+	    $(LINK_MODE) $(if $(filter win32,$(MUGEN_FAMILY)),-mconsole)
+
+.PHONY: check-webm
+check-webm: $(WEBM_TEST)
+	$(Q)sh tools/test_webm.sh "$(WEBM_TEST)" "$(BUILD)/webm-test-data"
+endif
 
 # --- SFF codec benchmark (build/tmp copy, not a shipped tool) ----------------
 # Measures load/decode time and pool residency of an archive through the real
 # loader and codecs. Source lives under build/tmp so it is never committed.
 BENCH_SFF := $(BUILD)/sff3-test/bench_sff$(if $(filter win32,$(MUGEN_FAMILY)),.exe)
-$(BENCH_SFF): build/tmp/bench_sff.c $(CONFIG_STAMP) $(SFF3_TEST_DIR)/main.o
+$(BENCH_SFF): build/tmp/bench_sff.c $(CONFIG_STAMP) $(SFF3_TEST_DIR)/main.o $(ENGINE_OBJS) $(TP_LIBS) $(FFMPEG_STAMP)
 	@echo "  CC      $@"
 	@mkdir -p $(dir $@)
 	$(Q)$(CC) $(ENGINE_CFLAGS) $(CPPFLAGS) -c build/tmp/bench_sff.c -o $(SFF3_TEST_DIR)/bench_sff.o
-	$(Q)$(CC) $(ARCHFLAGS) -o $@ $(filter-out $(OBJ_DIR)/src/main.o $(OBJ_DIR)/src/platform_main_win32.o,$(ENGINE_OBJS)) $(SFF3_TEST_DIR)/main.o $(SFF3_TEST_DIR)/bench_sff.o $(PLAT_LDFLAGS) $(CROSS_LDFLAGS) -L$(LIB_DIR) -llua -lresample $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) $(PKG_LIBS) $(SYS_LIBS) $(LINK_MODE) $(if $(filter win32,$(MUGEN_FAMILY)),-mconsole)
+	$(Q)$(CC) $(ARCHFLAGS) -o $@ $(filter-out $(OBJ_DIR)/src/main.o $(OBJ_DIR)/src/platform_main_win32.o,$(ENGINE_OBJS)) $(SFF3_TEST_DIR)/main.o $(SFF3_TEST_DIR)/bench_sff.o $(PLAT_LDFLAGS) $(CROSS_LDFLAGS) -L$(LIB_DIR) -llua -lresample $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) $(FFMPEG_LINK) $(PKG_LIBS) $(SYS_LIBS) $(LINK_MODE) $(if $(filter win32,$(MUGEN_FAMILY)),-mconsole)
 
 bench-sff: $(BENCH_SFF)
 .PHONY: bench-sff

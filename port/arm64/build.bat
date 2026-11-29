@@ -13,22 +13,18 @@ rem    port\arm64\build.bat --setup         download the toolchain, then stop
 rem    port\arm64\build.bat --check-tools   report what is present, build nothing
 rem    port\arm64\build.bat --sysroot       re-download the dependency tree
 rem    port\arm64\build.bat --no-sysroot    use the existing tree as-is
-rem    port\arm64\build.bat --video         WebM backgrounds: shallow-fetch and
-rem                                         build FFmpeg from source (off by default)
+rem    port\arm64\build.bat --no-video      disable WebM backgrounds (on by default)
 rem    port\arm64\build.bat --clean         remove this port's build output
 rem    port\arm64\build.bat --jobs N        parallel make jobs (default: CPU count)
 rem    port\arm64\build.bat --model3d       3D stage models (default on)
 rem    port\arm64\build.bat --no-model3d    turn model support off
+rem    port\arm64\build.bat --no-shaderset  omit custom sprite effects
 rem    port\arm64\build.bat --debug         -O0 -g3 -DMUGEN_DEBUG, own tree
 rem    port\arm64\build.bat --upload        build, then copy to DEVICE
 rem    port\arm64\build.bat --device U@H --device-dir DIR --no-keep-old
 rem
-rem  WebM backgrounds are opt-in: --video shallow-fetches the pinned
-rem  third_party/ffmpeg-7.1.5 submodule and has the Makefile build it from
-rem  source. Without the flag the build passes MUGEN_VIDEO_BG=0, so no submodule
-rem  is fetched, no FFmpeg is compiled, and a stage whose background is a WebM
-rem  file has nothing to draw. The Makefile records video_bg in its
-rem  configuration stamp, so switching either way rebuilds every object.
+rem  WebM backgrounds build the pinned FFmpeg submodule by default.
+rem  --no-video skips that dependency; --video explicitly enables it.
 rem
 rem  This port is GLES-only: linux-arm64's one backend is GLES 3.0, so
 rem  MUGEN_GLES=1 is always passed and there is no renderer flag. (The desktop-GL
@@ -64,11 +60,12 @@ set "KEEP_OLD=1"
 set "CHECK_TOOLS=0"
 set "DO_SYSROOT=0"
 set "SKIP_SYSROOT=0"
-set "VIDEO_BG=0"
+set "VIDEO_BG=1"
 set "CLEAN=0"
 set "JOBS=%NUMBER_OF_PROCESSORS%"
 if "%JOBS%"=="" set "JOBS=4"
 set "MODEL3D=1"
+set "SHADERSET=1"
 set "DEBUG_BUILD=0"
 if not defined DEVICE set "DEVICE=ark@192.168.7.2"
 if not defined DEVICE_DIR set "DEVICE_DIR=mugen"
@@ -85,9 +82,11 @@ if /I "!ARG!"=="--check-tools" ( set "CHECK_TOOLS=1" & shift & goto parse )
 if /I "!ARG!"=="--sysroot"  ( set "DO_SYSROOT=1" & shift & goto parse )
 if /I "!ARG!"=="--no-sysroot" ( set "SKIP_SYSROOT=1" & shift & goto parse )
 if /I "!ARG!"=="--video"    ( set "VIDEO_BG=1" & shift & goto parse )
+if /I "!ARG!"=="--no-video" ( set "VIDEO_BG=0" & shift & goto parse )
 if /I "!ARG!"=="--clean"    ( set "CLEAN=1" & shift & goto parse )
 if /I "!ARG!"=="--model3d"  ( set "MODEL3D=1" & shift & goto parse )
 if /I "!ARG!"=="--no-model3d" ( set "MODEL3D=0" & shift & goto parse )
+if /I "!ARG!"=="--no-shaderset" ( set "SHADERSET=0" & shift & goto parse )
 if /I "!ARG!"=="--debug"    ( set "DEBUG_BUILD=1" & shift & goto parse )
 if /I "!ARG!"=="--upload"   ( set "DO_UPLOAD=1" & shift & goto parse )
 if /I "!ARG!"=="--no-keep-old" ( set "KEEP_OLD=0" & shift & goto parse )
@@ -241,7 +240,7 @@ call :install_sysroot
 if errorlevel 1 goto fail
 :sysroot_done
 
-rem WebM backgrounds are opt-in (--video). Fetch the pinned FFmpeg submodule
+rem Fetch the pinned FFmpeg submodule unless WebM is disabled.
 rem first, so the Makefile's own "Run git submodule update --init
 rem third_party/ffmpeg-7.1.5" is never the first thing the user sees.
 if "%VIDEO_BG%"=="1" (
@@ -282,6 +281,7 @@ make.exe -C "%ROOT%" -j%JOBS% ^
     DEBUG=%DEBUG_VALUE% ^
     MUGEN_GLES=1 ^
     MUGEN_MODEL3D=%MODEL3D% ^
+    MUGEN_SHADERSET=%SHADERSET% ^
     MUGEN_VIDEO_BG=%VIDEO_BG% ^
     SHELL=%KITBIN_FWD%/sh.exe
 if errorlevel 1 goto build_failed
@@ -370,7 +370,7 @@ exit /b 1
 rem ================================================================= submodule
 rem :ensure_submodule -> errorlevel 1 when third_party/ffmpeg-7.1.5 is unusable
 rem
-rem Called for --video only. FFmpeg is a large repository and only one commit
+rem Called for video-enabled builds. FFmpeg is a large repository and only one commit
 rem of it is ever used (the one the superproject pins), so the clone is shallow:
 rem --depth 1 downloads that commit without the history. The plain
 rem "git submodule update --init" in the Makefile's error message fetches the
@@ -418,7 +418,7 @@ echo.
 echo error: could not fetch %SUB_PATH%
 echo        Retry, then:
 echo          git submodule update --init third_party/ffmpeg-7.1.5
-echo        Or drop --video: WebM backgrounds are opt-in.
+echo        Or use --no-video to build without WebM backgrounds.
 exit /b 1
 
 :report
@@ -753,12 +753,12 @@ rem ===================================================================== usage
 rem The header block at the top of this file, minus its "rem" prefixes: the
 rem same help text the MSYS2 build.sh that was removed printed, so the two cannot drift apart.
 set /a BANNERS=0
-for /f "usebackq delims=" %%L in (`findstr /n /r "^rem" "%~f0"`) do (
+for /f "usebackq delims=" %%L in (`findstr /n /r "^rem" "%PORTDIR%\build.bat"`) do (
     set "L=%%L"
     set "L=!L:*:=!"
     if !BANNERS! LSS 2 (
         echo(!L:~3!
-        echo !L! | findstr /b /c:"rem ===" >nul && set /a BANNERS+=1
+        if "!L:~0,7!"=="rem ===" set /a BANNERS+=1
     )
 )
 exit /b 0

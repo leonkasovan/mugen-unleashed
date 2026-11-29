@@ -108,9 +108,8 @@ port\arm64\build.bat --no-sysroot    use the existing tree as-is
 port\arm64\build.bat --jobs N        parallel make jobs (default: CPU count)
 port\arm64\build.bat --model3d       3D stage models ([BGdef] model = *.glb); on by default
 port\arm64\build.bat --no-model3d    compile model support out
-port\arm64\build.bat --video         WebM backgrounds: shallow-fetch the pinned
-                                     third_party/ffmpeg-7.1.5 and build FFmpeg
-                                     from source (off by default)
+port\arm64\build.bat --no-video      skip the default WebM background support
+                                     and FFmpeg source build
 port\arm64\build.bat --debug         -O0 -g3 -DMUGEN_DEBUG into a separate tree, and
                                      turns on the batch-rendering profiler (`batch:`
                                      line in mugen.log, next to `perf:`)

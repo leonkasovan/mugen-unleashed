@@ -76,7 +76,7 @@ sudo apt-get install build-essential pkg-config libsdl2-dev libsdl2-mixer-dev \
     libsdl2-ttf-dev libpng-dev zlib1g-dev libglu1-mesa-dev
 ```
 
-For GLES builds, install GLES development headers (`libgles-dev` on current Debian/Ubuntu) instead of desktop GL/GLU when the target does not use them. Linux links the distribution's SDL2 and other system libraries dynamically. On native ARM64 with GLES, the Makefile enables WebM by default; initialize the pinned FFmpeg source with `git submodule update --init third_party/ffmpeg-7.1.5`, or export `MUGEN_VIDEO_BG=0` to build without WebM.
+For GLES builds, install GLES development headers (`libgles-dev` on current Debian/Ubuntu) instead of desktop GL/GLU when the target does not use them. Linux links the distribution's SDL2 and other system libraries dynamically. WebM backgrounds are enabled by default; see [WebM video backgrounds](#webm-video-backgrounds) for the source dependency and opt-out.
 
 The standalone asset tools need no SDL or engine objects, and the engine build does not need them: `make sndcli` additionally needs `libsndfile1-dev` (1.1 or newer with Ogg Vorbis support), while `make sndcli sffcli validate` covers all three. Leave `libsndfile1-dev` out if you only want the engine. See the [asset tools guide](ASSET_TOOLS.md).
 
@@ -113,7 +113,7 @@ port\arm64\build.bat --jobs 8
 .\port\arm64\build.ps1 -Jobs 8
 ```
 
-The root setup supplies the host devkit's Make and shell; the port uses its own cross-compiler and verifies `build/sysroots/arm64-sysroot`. Use `--check-tools` / `-CheckTools` to check setup. The output is `build/linux-arm64-aarch64-none-linux-gnu-sdl2/mugen-linux-arm64`; `--debug` / `-Debug` uses a separate debug directory and binary. GLES and 3D models are on by default. `--no-model3d` / `-NoModel3d` disables models; `--video` / `-Video` opts into building the pinned FFmpeg source for WebM backgrounds.
+The root setup supplies the host devkit's Make and shell; the port uses its own cross-compiler and verifies `build/sysroots/arm64-sysroot`. Use `--check-tools` / `-CheckTools` to check setup. The output is `build/linux-arm64-aarch64-none-linux-gnu-sdl2/mugen-linux-arm64`; `--debug` / `-Debug` uses a separate debug directory and binary. GLES and 3D models are on by default. `--no-model3d` / `-NoModel3d` disables models; `--no-video` skips the default WebM support.
 
 The ARM64 sysroot is a published dependency tree, not the compiler's glibc sysroot. It supplies shared SDL libraries, headers, relocatable pkg-config metadata and link-only dependency libraries under `usr/lib/rpath/`. The target still needs the matching runtime libraries. Do not merge an arbitrary distribution root into the cross-toolchain or assume a successful link proves glibc compatibility. See the [ARM64 port README](../port/arm64/README.md#the-dependency-tree) for sysroot overrides and inspection.
 
@@ -149,7 +149,7 @@ A plain build packages assets from `install/` by default (override with `GAME_DA
 | Gradle / Android Gradle Plugin | Wrapper 8.1.1 / plugin 8.1.1 |
 | Native SDL2 libraries | Default prefixes under `build/android/`; override with `SDL2_DEPS_DIR` and `SDL2_COMPANION_DIR` |
 
-The GLES 3.0 renderer is built by default; `--model3d` / `-Model3d` enables models, and `--video-bg` enables WebM backgrounds. For a custom release key set `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS` (defaults to `androidkey`) and `ANDROID_KEY_PASS` (defaults to the store password). Without a keystore, the release variant falls back to debug signing. To install a built APK onto a connected test device use `adb install -r <path-to-apk>` from the SDK's platform-tools. See the [Android port README](../port/android/README.md) for custom dependency prefixes, game data staging and renderer diagnostics.
+The GLES 3.0 renderer is built by default; `--model3d` / `-Model3d` enables models, and `--no-video` disables the default WebM support. For a custom release key set `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS` (defaults to `androidkey`) and `ANDROID_KEY_PASS` (defaults to the store password). Without a keystore, the release variant falls back to debug signing. To install a built APK onto a connected test device use `adb install -r <path-to-apk>` from the SDK's platform-tools. See the [Android port README](../port/android/README.md) for custom dependency prefixes, game data staging and renderer diagnostics.
 
 For Linux host tests (not an Android device or APK test), install the native SDL2 development packages, plus CMake, then run:
 
@@ -179,6 +179,37 @@ port\psvita\build.bat
 ```
 
 Output: `build/psvita/mugen-psvita.vpk` by default, with the corresponding `.self`; debug adds `-debug` to the names. The default VPK packages game data; `--data DIR` selects another tree and `--no-data` / `-NoData` packages the engine without it. The basic 3D model profile is on by default; `--no-model3d` disables it. OpenGL via vitaGL needs `libshacccg.suprx`; the port bundles it by default. Copy the VPK to the Vita and install it in VitaShell. See [Vita installation and verification](../port/psvita/README.md#installing) for device paths, package checks and game-data handling.
+
+## Optional features
+
+The Windows, Linux, ARM64, Android and PS Vita build scripts accept `--model3d` / `--no-model3d`, `--no-shaderset` and `--no-video`. Model defaults are unchanged (for example, Android models are still opt-in). These switches can be combined, e.g. `./build.sh --no-model3d --no-shaderset --no-video` or `build.bat /build32 --no-model3d --no-shaderset --no-video`. Port PowerShell wrappers also accept `-Model3d`, `-NoModel3d`, `-NoShaderSet` and `-NoVideo`.
+
+For direct Make builds use `MUGEN_MODEL3D=0` and `MUGEN_SHADERSET=0`; for CMake use `-DMUGEN_MODEL3D=OFF` and `-DMUGEN_SHADERSET=OFF`. Direct Android Gradle builds use `-PmugenModel3d=OFF` and `-PmugenShaderSet=OFF`.
+
+`--no-shaderset` omits custom sprite effects, not the renderer's built-in shaders. To compare with and without pack effects using the same executable, set `[Video] ShaderSet = 0` in `data/mugen.cfg` and restart. See [ShaderSet](SHADERSET.md).
+
+## WebM video backgrounds
+
+Windows (32- and 64-bit), Linux (including ARM64), Android and PS Vita builds enable WebM by default. The build compiles the pinned FFmpeg source with local-file VP8/VP9 decoding only. The build scripts initialize the submodule if needed. Before running Make, CMake or Gradle directly, run:
+
+```sh
+git submodule update --init --depth 1 third_party/ffmpeg-7.1.5
+```
+
+FFmpeg needs a host POSIX shell and GNU Make, including with Ninja-based Android and Vita builds. On Windows put a supported devkit's `bin` directory on `PATH`; for Android, the root `build.bat /setup` can install the kit. The engine does not require a system FFmpeg install or FFmpeg runtime DLLs. Distributions of the statically linked binaries must follow [FFmpeg's LGPL requirements](https://ffmpeg.org/legal.html).
+
+Use `make MUGEN_VIDEO_BG=0` (or set `MUGEN_VIDEO_BG=0` in the environment for `build.bat`/`build.sh`), `--no-video` for the port scripts, `-DMUGEN_VIDEO_BG=OFF` for direct CMake builds, or `-PmugenVideoBg=OFF` for direct Android Gradle builds.
+
+For a stage, add a layer like this and put `backdrop.webm` beside the DEF:
+
+```ini
+[BG Backdrop]
+type = video
+path = backdrop.webm
+loop = 1
+```
+
+Video plays silently and fits the render target while preserving its aspect ratio. OpenGL uses a texture; System and OpenGLScreen use the software sprite path. Use low-resolution clips on handhelds. `make check-webm` exercises decoding, reset, looping and software drawing with synthetic VP8/VP9 clips; the test additionally needs the `ffmpeg` command with libvpx encoders.
 
 ## Verify a build
 

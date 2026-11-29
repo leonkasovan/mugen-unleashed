@@ -15,8 +15,10 @@ rem    port\android\build.bat --download-tools  install missing tools, then buil
 rem    port\android\build.bat --check-tools     validate only; downloads nothing
 rem    port\android\build.bat --clean           clean generated app build/staging
 rem    port\android\build.bat --no-assets       package no game data
-rem    port\android\build.bat --video-bg        WebM backgrounds (needs GLES)
+rem    port\android\build.bat --no-video        disable WebM backgrounds (on by default)
 rem    port\android\build.bat --model3d         opt-in glTF renderer
+rem    port\android\build.bat --no-model3d      disable glTF stage models (the default)
+rem    port\android\build.bat --no-shaderset    omit custom sprite effects
 rem
 rem  Missing tools are installed automatically. The JDK comes from Adoptium's
 rem  official metadata, the Android command-line tools from Google's repository
@@ -44,7 +46,7 @@ rem                             then ANDROID_HOME_DIR, then the local caches
 rem    ANDROID_NDK_HOME         optional external NDK; must be the pinned one
 rem    SDL2_DEPS_DIR            SDL2 prefix, default build\android\sdl2\abi
 rem    SDL2_COMPANION_DIR       mixer/ttf prefix, default android-deps\abi
-rem    FFMPEG_DEPS_DIR           optional WebM prefix, default build\android\ffmpeg\abi
+rem    FFMPEG_DEPS_DIR           optional shared FFmpeg prefix (default: build from source)
 rem    GAME_DATA_DIR            game tree to copy, default install\
 rem    GAME_CFG                 base config staged as data\mugen.cfg; default
 rem                             the embedded project default (nothing staged)
@@ -80,7 +82,8 @@ set "SETUP_ONLY=0"
 set "EXPLICIT_DOWNLOAD=0"
 set "GLES=1"
 set "MODEL3D=0"
-set "VIDEO_BG=0"
+set "SHADERSET=1"
+set "VIDEO_BG=1"
 if not defined MUGEN_ACCEPT_LICENSES set "MUGEN_ACCEPT_LICENSES=1"
 set "TOOLSDIR=%PORTDIR%\tools"
 
@@ -97,7 +100,10 @@ rem GLES 3.0 is the only renderer this port builds: the glTF model renderer has
 rem no desktop-GL path on Android, and packaging the System renderer instead
 rem would mean a second, untested native configuration.
 if /I "!ARG!"=="--video-bg" ( set "VIDEO_BG=1" & shift & goto parse )
+if /I "!ARG!"=="--no-video" ( set "VIDEO_BG=0" & shift & goto parse )
 if /I "!ARG!"=="--model3d" ( set "MODEL3D=1" & shift & goto parse )
+if /I "!ARG!"=="--no-model3d" ( set "MODEL3D=0" & shift & goto parse )
+if /I "!ARG!"=="--no-shaderset" ( set "SHADERSET=0" & shift & goto parse )
 rem --setup installs the toolchain and the native libraries, then stops before
 rem Gradle. --download-tools does the same installation but continues to build.
 rem --check-tools validates what is present and never downloads. Nothing here
@@ -166,14 +172,18 @@ for %%N in (mixer ttf) do if not exist "%SDL2_COMPANION_DIR%\lib\libSDL2_%%N.so"
     goto fail
 )
 
-rem FFmpeg is cross-built separately, like other prebuilt native inputs.
+rem CMake builds pinned FFmpeg statically unless an explicit shared prefix is set.
 if "%VIDEO_BG%"=="1" (
-    if not defined FFMPEG_DEPS_DIR set "FFMPEG_DEPS_DIR=%OUT%\ffmpeg\%ANDROID_ABI%"
-    for %%I in ("!FFMPEG_DEPS_DIR!") do set "FFMPEG_DEPS_DIR=%%~fI"
-    for %%L in (avformat avcodec swscale avutil) do if not exist "!FFMPEG_DEPS_DIR!\lib\lib%%L.so" (
-        echo error: lib%%L.so missing in !FFMPEG_DEPS_DIR!\lib
-        echo        build FFmpeg with port/android/tools/build_ffmpeg.sh or set FFMPEG_DEPS_DIR
-        goto fail
+    if defined FFMPEG_DEPS_DIR (
+        for %%I in ("!FFMPEG_DEPS_DIR!") do set "FFMPEG_DEPS_DIR=%%~fI"
+    ) else (
+        if not exist "%ROOT%\third_party\ffmpeg-7.1.5\configure" (
+            git -C "%ROOT%" submodule update --init --depth 1 third_party/ffmpeg-7.1.5
+            if errorlevel 1 goto fail
+        )
+        rem Prefer one native devkit for both sh and make; do not pick WSL's sh.exe.
+        if defined W64DEVKIT_DIR if exist "!W64DEVKIT_DIR!\bin\make.exe" set "PATH=!W64DEVKIT_DIR!\bin;!PATH!"
+        if not defined W64DEVKIT_DIR if exist "C:\w64devkit\bin\make.exe" set "PATH=C:\w64devkit\bin;!PATH!"
     )
 )
 
@@ -267,7 +277,7 @@ echo.
 echo ==^> Building APK ^(%BUILD_TYPE%, %ANDROID_ABI%^)
 echo     GLES 3.0 renderer enabled ^(M8, experimental^)
 if "%MODEL3D%"=="1" echo     glTF stage models enabled
-if "%VIDEO_BG%"=="1" echo     WebM backgrounds: !FFMPEG_DEPS_DIR!
+if "%VIDEO_BG%"=="1" echo     WebM backgrounds enabled
 echo     %GRADLE_LAUNCHER%
 echo.
 
@@ -284,6 +294,7 @@ call "%GRADLE_LAUNCHER%" --no-daemon ^
     "-Psdl2IncludeDir=%SDL2_INCLUDE%" ^
     "-Psdl2MixerTtfDir=%SDL2_COMPANION_DIR%" ^
     "-PmugenModel3d=%MODEL3D%" ^
+    "-PmugenShaderSet=%SHADERSET%" ^
     "-PmugenVideoBg=%VIDEO_BG%" ^
     "-PffmpegDepsDir=!FFMPEG_DEPS_DIR!" ^
     !GLES_PROP! %TASK%
@@ -1005,12 +1016,12 @@ rem ===================================================================== usage
 rem The header block at the top of this file, minus its "rem" prefixes: the same
 rem help text the MSYS2 build.sh that was removed printed, so the two cannot drift apart.
 set /a BANNERS=0
-for /f "usebackq delims=" %%L in (`findstr /n /r "^rem" "%~f0"`) do (
+for /f "usebackq delims=" %%L in (`findstr /n /r "^rem" "%PORTDIR%\build.bat"`) do (
     set "L=%%L"
     set "L=!L:*:=!"
     if !BANNERS! LSS 2 (
         echo(!L:~3!
-        echo !L! | findstr /b /c:"rem ===" >nul && set /a BANNERS+=1
+        if "!L:~0,7!"=="rem ===" set /a BANNERS+=1
     )
 )
 exit /b 0

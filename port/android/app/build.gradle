@@ -67,7 +67,8 @@ android {
                           // Off unless build.sh --gles passes mugenGles=true.
                           "-DMUGEN_GLES=" + (project.findProperty('mugenGles') ?: 'OFF'),
                           "-DMUGEN_MODEL3D=" + (project.findProperty('mugenModel3d') ?: 'OFF'),
-                          "-DMUGEN_VIDEO_BG=" + (project.findProperty('mugenVideoBg') ?: 'OFF'),
+                          "-DMUGEN_SHADERSET=" + (project.findProperty('mugenShaderSet') ?: 'ON'),
+                          "-DMUGEN_VIDEO_BG=" + (project.findProperty('mugenVideoBg') ?: 'ON'),
                           "-DffmpegDepsDir=" + (project.findProperty('ffmpegDepsDir') ?: '')
                 cFlags "-O2"
             }

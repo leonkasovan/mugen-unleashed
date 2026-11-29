@@ -812,6 +812,17 @@ set(MUGEN_VITA_STUBS
   # compiler itself, linked above as part of the vitaGL chain).
   SceShaccCg_stub)
 
+option(MUGEN_SHADERSET "Custom ShaderSet sprite effects" ON)
+if(NOT MUGEN_SHADERSET)
+  target_compile_definitions(mugen PRIVATE MUGEN_NO_SHADERSET)
+endif()
+
+option(MUGEN_VIDEO_BG "WebM video backgrounds" ON)
+if(MUGEN_VIDEO_BG)
+  include("${MUGEN_ROOT}/port/cmake/WebM.cmake")
+  mugen_enable_webm(mugen "${MUGEN_ROOT}")
+endif()
+
 target_link_libraries(mugen PRIVATE
   ${MUGEN_VITA_VITAGL_DEPS}
   ${MUGEN_VITA_STATIC_PKGS_STATIC_LIBRARIES}

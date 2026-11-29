@@ -3,12 +3,14 @@
 #include "video_bg.h"
 
 #include <errno.h>
-#include <pthread.h>
+#include <SDL_mutex.h>
+#include <SDL_thread.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/avstring.h>
 #include <libavutil/imgutils.h>
 #include <libswscale/swscale.h>
 
@@ -23,10 +25,10 @@ struct VideoBg {
     AVFormatContext *input;
     AVCodecContext *decoder;
     int stream, loop;
-    pthread_t worker;
-    pthread_mutex_t mutex;
-    pthread_cond_t ready;
-    int started, stop;
+    SDL_Thread *worker;
+    SDL_mutex *mutex;
+    SDL_cond *ready;
+    int stop;
     VideoFrame queue[FRAME_COUNT];
     unsigned head, count;
     AVFrame *current;
@@ -38,22 +40,22 @@ struct VideoBg {
 
 static int QueueFrame(VideoBg *video, AVFrame *frame, int64_t pts)
 {
-    pthread_mutex_lock(&video->mutex);
+    SDL_LockMutex(video->mutex);
     while (video->count == FRAME_COUNT && !video->stop)
-        pthread_cond_wait(&video->ready, &video->mutex);
+        SDL_CondWait(video->ready, video->mutex);
     if (video->stop) {
-        pthread_mutex_unlock(&video->mutex);
+        SDL_UnlockMutex(video->mutex);
         return 0;
     }
     VideoFrame *slot = &video->queue[(video->head + video->count) % FRAME_COUNT];
     av_frame_move_ref(slot->frame, frame);
     slot->pts = pts;
     ++video->count;
-    pthread_mutex_unlock(&video->mutex);
+    SDL_UnlockMutex(video->mutex);
     return 1;
 }
 
-static void *DecodeVideo(void *arg)
+static int SDLCALL DecodeVideo(void *arg)
 {
     VideoBg *video = arg;
     AVStream *stream = video->input->streams[video->stream];
@@ -119,7 +121,7 @@ static void *DecodeVideo(void *arg)
 done:
     av_frame_free(&frame);
     av_packet_free(&packet);
-    return NULL;
+    return 0;
 }
 
 VideoBg *VideoBg_Open(const char *path, int loop)
@@ -128,17 +130,16 @@ VideoBg *VideoBg_Open(const char *path, int loop)
     const AVCodec *codec = NULL;
     if (!video)
         return NULL;
-    if (pthread_mutex_init(&video->mutex, NULL) != 0) {
-        free(video);
-        return NULL;
-    }
-    if (pthread_cond_init(&video->ready, NULL) != 0) {
-        pthread_mutex_destroy(&video->mutex);
-        free(video);
-        return NULL;
-    }
+    video->mutex = SDL_CreateMutex();
+    video->ready = SDL_CreateCond();
+    if (!video->mutex || !video->ready)
+        goto fail;
     video->loop = loop;
-    if (avformat_open_input(&video->input, path, av_find_input_format("matroska"), NULL) < 0 ||
+    /* Treat the path as local even when it starts with a Vita mount (ux0:). */
+    char *url = av_asprintf("file:%s", path);
+    int result = url ? avformat_open_input(&video->input, url, av_find_input_format("matroska"), NULL) : AVERROR(ENOMEM);
+    av_free(url);
+    if (result < 0 ||
         avformat_find_stream_info(video->input, NULL) < 0)
         goto fail;
     video->stream = av_find_best_stream(video->input, AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
@@ -169,19 +170,19 @@ fail:
 
 static void StopVideo(VideoBg *video)
 {
-    if (!video->started)
+    if (!video->worker)
         return;
-    pthread_mutex_lock(&video->mutex);
+    SDL_LockMutex(video->mutex);
     video->stop = 1;
-    pthread_cond_signal(&video->ready);
-    pthread_mutex_unlock(&video->mutex);
-    pthread_join(video->worker, NULL);
-    video->started = 0;
+    SDL_CondSignal(video->ready);
+    SDL_UnlockMutex(video->mutex);
+    SDL_WaitThread(video->worker, NULL);
+    video->worker = NULL;
 }
 
 void VideoBg_Reset(VideoBg *video)
 {
-    if (!video->started)
+    if (!video->worker)
         return;
     StopVideo(video);
     AVStream *stream = video->input->streams[video->stream];
@@ -208,8 +209,8 @@ void VideoBg_Close(VideoBg *video)
     avformat_close_input(&video->input);
     sws_freeContext(video->scaler);
     av_free(video->rgba);
-    pthread_cond_destroy(&video->ready);
-    pthread_mutex_destroy(&video->mutex);
+    SDL_DestroyCond(video->ready);
+    SDL_DestroyMutex(video->mutex);
     free(video);
 }
 
@@ -218,12 +219,12 @@ const uint8_t *VideoBg_Frame(VideoBg *video, int64_t time_us, int width, int hei
 {
     if (video->stop || width <= 0 || height <= 0)
         return NULL;
-    if (!video->started) {
-        if (pthread_create(&video->worker, NULL, DecodeVideo, video) != 0)
+    if (!video->worker) {
+        video->worker = SDL_CreateThread(DecodeVideo, "WebM decode", video);
+        if (!video->worker)
             return NULL;
-        video->started = 1;
     }
-    pthread_mutex_lock(&video->mutex);
+    SDL_LockMutex(video->mutex);
     while (video->count && video->queue[video->head].pts <= time_us) {
         av_frame_unref(video->current);
         av_frame_move_ref(video->current, video->queue[video->head].frame);
@@ -231,8 +232,8 @@ const uint8_t *VideoBg_Frame(VideoBg *video, int64_t time_us, int width, int hei
         --video->count;
         ++video->serial;
     }
-    pthread_cond_signal(&video->ready);
-    pthread_mutex_unlock(&video->mutex);
+    SDL_CondSignal(video->ready);
+    SDL_UnlockMutex(video->mutex);
 
     const AVFrame *frame = video->current;
     if (!frame->data[0])

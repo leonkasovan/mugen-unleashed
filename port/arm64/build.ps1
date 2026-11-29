@@ -36,12 +36,20 @@
 .PARAMETER Jobs
     Parallel make jobs. Default: the CPU count.
 
+.PARAMETER Model3d
+    Enable glTF stage models (on by default).
+
 .PARAMETER NoModel3d
-    Compile 3D stage model support out (it is on by default).
+    Compile 3D stage model support out.
+
+.PARAMETER NoShaderSet
+    Build without custom ShaderSet sprite effects.
 
 .PARAMETER Video
-    WebM backgrounds: shallow-fetch the pinned FFmpeg submodule and build it
-    from source. Off by default.
+    Explicitly enable WebM backgrounds (already on by default).
+
+.PARAMETER NoVideo
+    Build without WebM backgrounds.
 
 .PARAMETER Debug
     -O0 -g3 -DMUGEN_DEBUG into a separate tree.
@@ -77,8 +85,11 @@ param(
     [switch]$Sysroot,
     [switch]$NoSysroot,
     [int]$Jobs = 0,
+    [switch]$Model3d,
     [switch]$NoModel3d,
+    [switch]$NoShaderSet,
     [switch]$Video,
+    [switch]$NoVideo,
     [switch]$Debug,
     [switch]$Upload,
     [string]$Device,
@@ -102,8 +113,11 @@ if ($Clean)      { $argv.Add('--clean') }
 if ($Sysroot)    { $argv.Add('--sysroot') }
 if ($NoSysroot)  { $argv.Add('--no-sysroot') }
 if ($Jobs -gt 0) { $argv.Add('--jobs'); $argv.Add("$Jobs") }
+if ($Model3d)    { $argv.Add('--model3d') }
 if ($NoModel3d)  { $argv.Add('--no-model3d') }
+if ($NoShaderSet) { $argv.Add('--no-shaderset') }
 if ($Video)      { $argv.Add('--video') }
+if ($NoVideo)    { $argv.Add('--no-video') }
 if ($Debug)      { $argv.Add('--debug') }
 if ($Upload)     { $argv.Add('--upload') }
 if ($Device)     { $argv.Add('--device'); $argv.Add($Device) }
