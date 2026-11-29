@@ -35,8 +35,11 @@ URL="${FFMPEG_URL:-https://ffmpeg.org/releases/ffmpeg-$VERSION.tar.xz}"
 SHA256="${FFMPEG_SHA256:-de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f}"
 FILE="ffmpeg-$VERSION.tar.xz"
 
-HERE=$(cd "$(dirname "$0")" && pwd)
-ROOT=$(cd "$HERE/.." && pwd)
+# CDPATH would make `cd` echo the directory it chose, so the substitution would
+# capture two lines and the next `cd` would fail. Clear it for these lookups,
+# the way the sibling scripts do.
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+ROOT=$(CDPATH= cd -- "$HERE/.." && pwd)
 DEST="${FFMPEG_SRC_DIR:-$ROOT/third_party/ffmpeg-$VERSION}"
 DOWNLOADS="$ROOT/build/downloads"
 SCRATCH="$ROOT/build/tmp"
@@ -143,50 +146,95 @@ fetch() {
     if ! curl --fail --location --silent --show-error --proto '=https' \
             --retry 2 --connect-timeout 20 --max-time 3600 \
             --output "$2" "$1"; then
-        rm -f "$2"
+        # Guarded so a failure to clean up cannot mask the download error; the
+        # private scratch deletion failing is not worth reporting.
+        rm -f "$2" || :
         fail "download failed: $1; rerun to retry, or put the archive at $ARCHIVE"
     fi
 }
 
 say "Pinned FFmpeg $VERSION source ($FILE)"
 mkdir -p "$DOWNLOADS"
+# Scratch lives under build/tmp, not build/downloads: the cache may be a shared,
+# read-only tree (a read-only checkout, a bind-mounted artifact cache), and a
+# private copy or a partial download there would make a perfectly good cached
+# archive unusable. Publishing to the cache stays best-effort below.
+mkdir -p "$SCRATCH"
 
-# The archive to unpack: the shared cache when it verifies, else this run's own
-# verified download. Publishing to the cache is best-effort and atomic, so a run
-# never depends on winning that race.
-SOURCE_ARCHIVE=
-if [ -f "$ARCHIVE" ] && [ "$(hash_of "$ARCHIVE")" = "$SHA256" ]; then
-    info "cached download verified (sha256)"
-    SOURCE_ARCHIVE=$ARCHIVE
-else
-    if [ -f "$ARCHIVE" ]; then
-        info "cached $FILE does not match the pinned sha256; downloading again"
+# Whatever was verified is also what gets unpacked. SOURCE_ARCHIVE is therefore
+# always a private copy this run created, never the shared cache path itself:
+# hashing the cache and then letting tar reopen that path leaves a window in
+# which a concurrent fetch with a different FFMPEG_SHA256 replaces it by rename,
+# so the run would report "verified" and unpack different bytes. The copy costs
+# ~11 MB against an unpack of 65 MB; keying the cache by digest would avoid it.
+#
+# populate_cache best-effort copies this run's verified file into the shared
+# cache, by atomic rename of a second copy. The file to unpack stays the private
+# one: renaming our only copy into the shared path and then reading that path
+# would reopen exactly the window this is here to close. Every step is guarded
+# and a failure is not an error, so an unwritable cache still builds.
+populate_cache() {
+    if [ -f "$ARCHIVE" ] && [ "$(hash_of "$ARCHIVE")" = "$SHA256" ]; then
+        return 0                        # already holds the pinned archive
     fi
-    info "downloading $FILE (about 11 MB, 65 MB unpacked)"
-    info "$URL"
-    DL=$(mktemp "$DOWNLOADS/dl.XXXXXX") || fail "cannot create a download file in $DOWNLOADS"
-    fetch "$URL" "$DL"
-    _got=$(hash_of "$DL")
+    _pub="${ARCHIVE}.pub.$$"
+    if cp "$SOURCE_ARCHIVE" "$_pub" 2>/dev/null && mv -f "$_pub" "$ARCHIVE" 2>/dev/null; then
+        return 0
+    fi
+    # `|| :` is load-bearing: a cache that accepts the copy but refuses the
+    # rename can also refuse this removal (a locked or delete-denied directory),
+    # and under `set -e` an unguarded failure here would abort the run after the
+    # archive was already verified and before it was unpacked.
+    rm -f "$_pub" 2>/dev/null || :
+    return 0                            # a cache is a convenience, never a failure
+}
+
+verify_private() {
+    _got=$(hash_of "$1")
     if [ "$_got" != "$SHA256" ]; then
-        mv -f "$DL" "$ARCHIVE.rejected.$$" 2>/dev/null || rm -f "$DL"
+        rm -f "$1"
         DL=
         fail "$FILE failed its SHA-256; nothing was unpacked
        expected $SHA256
        got      $_got
        (a re-published release needs FFMPEG_SHA256=<new hash>)"
     fi
-    info "sha256 verified"
-    SOURCE_ARCHIVE=$DL
-    # Populate the shared cache by atomic rename. If another process holds the
-    # archive open (Windows) or won the race, keep our own verified copy instead
-    # of failing the build over a cache.
-    if mv -f "$DL" "$ARCHIVE" 2>/dev/null; then
-        SOURCE_ARCHIVE=$ARCHIVE
+}
+
+SOURCE_ARCHIVE=
+DL=
+# Prefer the shared cache, but only by way of a private copy that is re-verified:
+# another run can replace the cache between the check and the read.
+if [ -f "$ARCHIVE" ] && [ "$(hash_of "$ARCHIVE")" = "$SHA256" ]; then
+    DL=$(mktemp "$SCRATCH/dl.XXXXXX") || fail "cannot create a download file in $SCRATCH"
+    if cp "$ARCHIVE" "$DL" 2>/dev/null && [ "$(hash_of "$DL")" = "$SHA256" ]; then
+        info "cached download verified (sha256)"
+    else
+        # Replaced between the check and the copy, or not copyable at all.
+        # Guarded: this is cache/scratch cleanup, and a failure here must fall
+        # through to the download rather than abort under `set -e`.
+        rm -f "$DL" || :
         DL=
+        info "cached $FILE changed while it was being checked; downloading again"
     fi
 fi
 
-mkdir -p "$SCRATCH"
+if [ -z "$DL" ]; then
+    if [ -f "$ARCHIVE" ] && [ "$(hash_of "$ARCHIVE")" != "$SHA256" ]; then
+        info "cached $FILE does not match the pinned sha256; downloading again"
+    fi
+    info "downloading $FILE (about 11 MB, 65 MB unpacked)"
+    info "$URL"
+    DL=$(mktemp "$SCRATCH/dl.XXXXXX") || fail "cannot create a download file in $SCRATCH"
+    fetch "$URL" "$DL"
+    verify_private "$DL"
+    info "sha256 verified"
+fi
+
+# The private copy is what gets unpacked; the cache is populated from it.
+SOURCE_ARCHIVE=$DL
+populate_cache
+
 STAGE=$(mktemp -d "$SCRATCH/ffmpeg-stage.XXXXXX") ||
     fail "cannot create a staging directory under $SCRATCH"
 # Windows' bundled bsdtar and the devkits' tar both read .tar.xz directly; GNU

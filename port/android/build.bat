@@ -176,6 +176,14 @@ if "%VIDEO_BG%"=="1" (
     if defined FFMPEG_DEPS_DIR (
         for %%I in ("!FFMPEG_DEPS_DIR!") do set "FFMPEG_DEPS_DIR=%%~fI"
     ) else (
+        rem Resolve the devkit before fetching: the fetch needs its sh.exe, and a
+        rem default-installed kit is only reachable by adding it to PATH first.
+        rem Doing this after the fetch made a first WebM build fail and tell the
+        rem user to install the kit that was already there. The same kit then
+        rem serves the build's make. Prefer one native devkit for both; do not
+        rem pick WSL's sh.exe.
+        if defined W64DEVKIT_DIR if exist "!W64DEVKIT_DIR!\bin\make.exe" set "PATH=!W64DEVKIT_DIR!\bin;!PATH!"
+        if not defined W64DEVKIT_DIR if exist "C:\w64devkit\bin\make.exe" set "PATH=C:\w64devkit\bin;!PATH!"
         if not exist "%ROOT%\third_party\ffmpeg-7.1.5\configure" (
             rem The pinned source is downloaded (not a git submodule) so a zip
             rem checkout gets it too; a POSIX shell runs the fetch script.
@@ -190,9 +198,6 @@ if "%VIDEO_BG%"=="1" (
             "!FF_SH!" "%ROOT%\tools\fetch_ffmpeg.sh"
             if errorlevel 1 goto fail
         )
-        rem Prefer one native devkit for both sh and make; do not pick WSL's sh.exe.
-        if defined W64DEVKIT_DIR if exist "!W64DEVKIT_DIR!\bin\make.exe" set "PATH=!W64DEVKIT_DIR!\bin;!PATH!"
-        if not defined W64DEVKIT_DIR if exist "C:\w64devkit\bin\make.exe" set "PATH=C:\w64devkit\bin;!PATH!"
     )
 )
 
