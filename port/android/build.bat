@@ -178,7 +178,17 @@ if "%VIDEO_BG%"=="1" (
         for %%I in ("!FFMPEG_DEPS_DIR!") do set "FFMPEG_DEPS_DIR=%%~fI"
     ) else (
         if not exist "%ROOT%\third_party\ffmpeg-7.1.5\configure" (
-            git -C "%ROOT%" submodule update --init --depth 1 third_party/ffmpeg-7.1.5
+            rem The pinned source is downloaded (not a git submodule) so a zip
+            rem checkout gets it too; a POSIX shell runs the fetch script.
+            set "FF_SH="
+            if defined W64DEVKIT_DIR if exist "!W64DEVKIT_DIR!\bin\sh.exe" set "FF_SH=!W64DEVKIT_DIR!\bin\sh.exe"
+            if not defined FF_SH for %%S in (sh.exe) do set "FF_SH=%%~$PATH:S"
+            if not defined FF_SH (
+                echo error: no sh.exe found to run the FFmpeg fetch script
+                echo        Install w64devkit, or use --no-video.
+                goto fail
+            )
+            "!FF_SH!" "%ROOT%\tools\fetch_ffmpeg.sh"
             if errorlevel 1 goto fail
         )
         rem Prefer one native devkit for both sh and make; do not pick WSL's sh.exe.

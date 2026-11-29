@@ -7,8 +7,10 @@
 #   ./build.sh --setup      verify and fetch only, build nothing
 #   ./build.sh --check      only verify what is installed, install nothing
 #   ./build.sh --model3d / --no-model3d   compile glTF stage models in/out
-#   ./build.sh --no-shaderset             omit custom sprite effects
-#   ./build.sh --no-video                 omit WebM backgrounds
+#                                         (models are on by default)
+#   ./build.sh --no-shaderset             omit custom sprite effects (on by default)
+#   ./build.sh --no-video                 omit WebM backgrounds (on by default)
+#   ./build.sh --lite                     the three --no-* switches together
 #   ./build.sh --debug      unoptimised build with debug info, in its own tree;
 #                           the output gains a -debug suffix
 #   ./build.sh --jobs N     parallel jobs (default: the CPU count)
@@ -44,7 +46,9 @@
 #   BUILD         build directory           (default build/<target>-sdl2,
 #                                            build/<target>-sdl2-debug with --debug)
 #   MUGEN_GLES    GLES renderer, 0 or 1     (linux-arm64 defaults to 1)
-#   MUGEN_MODEL3D glTF models, 0 or 1       (default follows the renderer)
+#   MUGEN_MODEL3D glTF models, 0 or 1       (default 1)
+#   MUGEN_SHADERSET custom sprite effects, 0 or 1 (default 1)
+#   MUGEN_VIDEO_BG WebM backgrounds, 0 or 1 (default 1)
 #   MUGEN_TARGET  the target, if not the host's
 #
 # See docs/BUILDING.md.
@@ -59,6 +63,15 @@ cd "$ROOT"
 MODE=build
 DEBUG_BUILD=0
 JOBS=${JOBS:-}
+
+# Feature defaults: glTF stage models, custom sprite effects and WebM
+# backgrounds are all compiled in unless a --no-* flag turns one off. An
+# exported value of 0 in the environment is respected; anything else gives the
+# on default. These are handed to make on the command line rather than merely
+# exported, matching build.bat.
+if [ "${MUGEN_MODEL3D:-}" != 0 ]; then MUGEN_MODEL3D=1; fi
+if [ "${MUGEN_SHADERSET:-}" != 0 ]; then MUGEN_SHADERSET=1; fi
+if [ "${MUGEN_VIDEO_BG:-}" != 0 ]; then MUGEN_VIDEO_BG=1; fi
 
 # Port fix: DEBUG is read exactly the way the Makefile reads it (1 is a debug
 # build; 0 and an empty value are not; anything else is treated as 0 while
@@ -97,10 +110,13 @@ while [ $# -gt 0 ]; do
         --setup)   MODE=setup ;;
         --check)   MODE=check ;;
         --debug)          DEBUG_BUILD=1 ;;
-        --model3d)        export MUGEN_MODEL3D=1 ;;
-        --no-model3d)     export MUGEN_MODEL3D=0 ;;
-        --no-shaderset)   export MUGEN_SHADERSET=0 ;;
-        --no-video)       export MUGEN_VIDEO_BG=0 ;;
+        --model3d)        MUGEN_MODEL3D=1 ;;
+        --no-model3d)     MUGEN_MODEL3D=0 ;;
+        --no-shaderset)   MUGEN_SHADERSET=0 ;;
+        --no-video)       MUGEN_VIDEO_BG=0 ;;
+        --lite)           MUGEN_MODEL3D=0
+                          MUGEN_SHADERSET=0
+                          MUGEN_VIDEO_BG=0 ;;
         --jobs)    [ $# -ge 2 ] || fail "--jobs requires a number"
                    JOBS=$2
                    shift ;;
@@ -315,13 +331,19 @@ run_make() {
     # DEBUG is handed over explicitly, including 0. A bare `make` and
     # `make DEBUG=0` are the same build, so this changes nothing except that the
     # recipe and this script's tree/suffix choice can never disagree.
-    make -j"$JOBS" DEBUG="$DEBUG_BUILD" BUILD="$BUILD_DIR" "$@"
+    make -j"$JOBS" DEBUG="$DEBUG_BUILD" BUILD="$BUILD_DIR" \
+        MUGEN_MODEL3D="$MUGEN_MODEL3D" \
+        MUGEN_SHADERSET="$MUGEN_SHADERSET" \
+        MUGEN_VIDEO_BG="$MUGEN_VIDEO_BG" "$@"
 }
 
 say "build $TARGET_NAME"
+# WebM needs the pinned FFmpeg source, which is downloaded (not a git submodule)
+# so a zip checkout has it too. The Makefile fetches it on demand, but doing it
+# here names the failure once instead of deep inside the FFmpeg recipe.
 if [ "${MUGEN_VIDEO_BG:-1}" = 1 ] && [ ! -f third_party/ffmpeg-7.1.5/configure ]; then
-    git submodule update --init --depth 1 third_party/ffmpeg-7.1.5 ||
-        fail 'FFmpeg source unavailable; use MUGEN_VIDEO_BG=0 to build without WebM'
+    sh tools/fetch_ffmpeg.sh ||
+        fail 'FFmpeg source unavailable; use --no-video to build without WebM'
 fi
 info "make -j$JOBS"
 if ! run_make; then

@@ -497,9 +497,24 @@ rem rather than by removing the code keeps the removed psvita the MSYS2 build.sh
 rem derive new artwork from res\icons while this entry point needs no Python.
 set "CMAKE_ARGS=%CMAKE_ARGS% "-DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON""
 
+rem WebM needs the pinned FFmpeg source, downloaded (not a git submodule) so a
+rem zip checkout gets it too. The POSIX fetch script needs a shell: prefer the
+rem devkit's sh.exe resolved above, else whatever sh.exe is already on PATH.
 if "%VIDEO_BG%"=="ON" if not exist "%ROOT%\third_party\ffmpeg-7.1.5\configure" (
-    git -C "%ROOT%" submodule update --init --depth 1 third_party/ffmpeg-7.1.5
-    if errorlevel 1 goto fail
+    set "FF_SH="
+    if defined KIT if exist "%KIT%\bin\sh.exe" set "FF_SH=%KIT%\bin\sh.exe"
+    if not defined FF_SH for %%S in (sh.exe) do set "FF_SH=%%~$PATH:S"
+    if not defined FF_SH (
+        echo error: no sh.exe found to run the FFmpeg fetch script
+        echo        Install w64devkit/x86devkit, or use --no-video.
+        goto fail
+    )
+    "!FF_SH!" "%ROOT%\tools\fetch_ffmpeg.sh"
+    if errorlevel 1 (
+        echo error: could not fetch the pinned FFmpeg source
+        echo        Or use --no-video to build without WebM backgrounds.
+        goto fail
+    )
 )
 cmake.exe %CMAKE_ARGS%
 if errorlevel 1 goto configure_failed

@@ -12,8 +12,10 @@ rem   build.bat /force      re-download and re-extract even if installed
 rem   build.bat /jobs N     parallel make jobs (default: the CPU count)
 rem   build.bat /clean      remove the build trees, build nothing
 rem   build.bat --model3d / --no-model3d   compile glTF stage models in/out
-rem   build.bat --no-shaderset             omit custom sprite effects
-rem   build.bat --no-video                 omit WebM backgrounds
+rem                                         (models are on by default)
+rem   build.bat --no-shaderset             omit custom sprite effects (on by default)
+rem   build.bat --no-video                 omit WebM backgrounds (on by default)
+rem   build.bat --lite                     same as all three --no-* flags at once
 rem   build.bat /help
 rem
 rem Every flag is accepted in either spelling, /build32 and --build32 alike:
@@ -103,6 +105,13 @@ set "DO_CHECK=0"
 set "DO_CLEAN=0"
 set "DO_SETUP=0"
 set "FEATURE_FLAG=0"
+rem Feature defaults: glTF stage models, custom sprite effects and WebM
+rem backgrounds are all compiled in unless a --no-* flag turns one off. An
+rem exported value of 0 in the environment is respected; anything else gives
+rem the on default.
+if not "%MUGEN_MODEL3D%"=="0" set "MUGEN_MODEL3D=1"
+if not "%MUGEN_SHADERSET%"=="0" set "MUGEN_SHADERSET=1"
+if not "%MUGEN_VIDEO_BG%"=="0" set "MUGEN_VIDEO_BG=1"
 set "JOBS=%NUMBER_OF_PROCESSORS%"
 set "FAILED="
 
@@ -178,6 +187,14 @@ for %%a in (%FLAGS%) do (
     if /i "!FLAG!"=="--no-model3d"   ( set "MUGEN_MODEL3D=0" & set "FEATURE_FLAG=1" )
     if /i "!FLAG!"=="--no-shaderset" ( set "MUGEN_SHADERSET=0" & set "FEATURE_FLAG=1" )
     if /i "!FLAG!"=="--no-video"     ( set "MUGEN_VIDEO_BG=0" & set "FEATURE_FLAG=1" )
+    rem --lite is the three --no-* switches in one: a smaller, faster build
+    rem with no models, no custom sprite effects and no WebM backgrounds.
+    if /i "!FLAG!"=="--lite" (
+        set "MUGEN_MODEL3D=0"
+        set "MUGEN_SHADERSET=0"
+        set "MUGEN_VIDEO_BG=0"
+        set "FEATURE_FLAG=1"
+    )
     if /i "!FLAG!"=="--setup" (
         set "DO_SETUP=1"
         set "DO_BUILD32=0"
@@ -349,9 +366,10 @@ echo   build.bat /check      only verify what is installed
 echo   build.bat /force      re-download and re-extract even if installed
 echo   build.bat /jobs N     parallel make jobs (default: the CPU count)
 echo   build.bat /clean      remove the build trees, build nothing
-echo   --model3d / --no-model3d   compile glTF stage models in/out
-echo   --no-shaderset             omit custom sprite effects
-echo   --no-video                 omit WebM backgrounds
+echo   --model3d / --no-model3d   compile glTF stage models in/out (on by default)
+echo   --no-shaderset             omit custom sprite effects (on by default)
+echo   --no-video                 omit WebM backgrounds (on by default)
+echo   --lite                     the three --no-* switches together (smaller build)
 echo.
 echo Every flag takes /flag or --flag (/build32 and --build32 alike), so the
 echo spelling used by build.sh and the platform ports works here too.
@@ -685,13 +703,20 @@ if /i "%B_NAME%"=="win32" set "B_KIT=%X86DEVKIT_DIR%"
 echo.
 echo [build %B_NAME%] make -j%JOBS%
 call :set_env "%B_KIT%"
+rem WebM needs the pinned FFmpeg source, which is downloaded (not a git
+rem submodule) so a zip checkout gets it too. tools\fetch_ffmpeg.sh verifies a
+rem pinned SHA-256; the kit's sh.exe runs it, as it does the other POSIX tools.
 if not "%MUGEN_VIDEO_BG%"=="0" if not exist "%ROOT%\third_party\ffmpeg-7.1.5\configure" (
-    git -C "%ROOT%" submodule update --init --depth 1 third_party/ffmpeg-7.1.5
+    "%B_KIT%\bin\sh.exe" "%ROOT%\tools\fetch_ffmpeg.sh"
     if errorlevel 1 exit /b 1
 )
 set "B_SHELL=%B_KIT:\=/%/bin/sh.exe"
+rem The feature switches are passed on the make command line, not merely
+rem exported: MSYS sh strips most environment variables before a native
+rem make.exe sees them, so an exported value silently built the Makefile's
+rem default instead (see AGENTS.md).
 pushd "%ROOT%"
-make -j%JOBS% "SHELL=%B_SHELL%"
+make -j%JOBS% "SHELL=%B_SHELL%" "MUGEN_MODEL3D=%MUGEN_MODEL3D%" "MUGEN_SHADERSET=%MUGEN_SHADERSET%" "MUGEN_VIDEO_BG=%MUGEN_VIDEO_BG%"
 set "B_RC=%ERRORLEVEL%"
 popd
 if not "%B_RC%"=="0" (
@@ -712,7 +737,7 @@ rem GLES shaders when that renderer is on, and fetches the default assets when
 rem install\ has no data yet.
 echo   installing into install\
 pushd "%ROOT%"
-make install "SHELL=%B_SHELL%"
+make install "SHELL=%B_SHELL%" "MUGEN_MODEL3D=%MUGEN_MODEL3D%" "MUGEN_SHADERSET=%MUGEN_SHADERSET%" "MUGEN_VIDEO_BG=%MUGEN_VIDEO_BG%"
 set "B_RC=%ERRORLEVEL%"
 popd
 if not "%B_RC%"=="0" (

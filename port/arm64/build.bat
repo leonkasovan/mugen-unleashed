@@ -24,7 +24,7 @@ rem    port\arm64\build.bat --debug         -O0 -g3 -DMUGEN_DEBUG, own tree
 rem    port\arm64\build.bat --upload        build, then copy to DEVICE
 rem    port\arm64\build.bat --device U@H --device-dir DIR --no-keep-old
 rem
-rem  WebM backgrounds build the pinned FFmpeg submodule by default.
+rem  WebM backgrounds build the pinned FFmpeg source by default (downloaded).
 rem  --no-video skips that dependency; --video explicitly enables it.
 rem
 rem  This port is GLES-only: linux-arm64's one backend is GLES 3.0, so
@@ -247,11 +247,10 @@ call :install_sysroot
 if errorlevel 1 goto fail
 :sysroot_done
 
-rem Fetch the pinned FFmpeg submodule unless WebM is disabled.
-rem first, so the Makefile's own "Run git submodule update --init
-rem third_party/ffmpeg-7.1.5" is never the first thing the user sees.
+rem Fetch the pinned FFmpeg source unless WebM is disabled, first, so the
+rem Makefile's own on-demand fetch is never the first thing the user sees.
 if "%VIDEO_BG%"=="1" (
-    call :ensure_submodule
+    call :ensure_ffmpeg
     if errorlevel 1 goto fail
 )
 
@@ -387,57 +386,37 @@ if "%~1"=="1" (
 )
 exit /b 1
 
-rem ================================================================= submodule
-rem :ensure_submodule -> errorlevel 1 when third_party/ffmpeg-7.1.5 is unusable
+rem ================================================================= ffmpeg
+rem :ensure_ffmpeg -> errorlevel 1 when third_party/ffmpeg-7.1.5 is unusable
 rem
-rem Called for video-enabled builds. FFmpeg is a large repository and only one commit
-rem of it is ever used (the one the superproject pins), so the clone is shallow:
-rem --depth 1 downloads that commit without the history. The plain
-rem "git submodule update --init" in the Makefile's error message fetches the
-rem whole history instead, which did not finish in ten minutes on this host.
-rem
-rem The submodule also has to work from a checkout that never had it, and from
-rem one whose earlier clone was interrupted. An interrupted clone leaves
-rem .git/modules/third_party/ffmpeg-7.1.5 registered with no objects, and a
-rem shallow update on that state fails with "Unable to find current revision".
-rem Detecting it here (the pinned commit does not resolve) and removing the
-rem half-built module repository makes the next update clone cleanly.
-:ensure_submodule
-set "SUB_PATH=third_party/ffmpeg-7.1.5"
-set "SUB_SRC=%ROOT%\third_party\ffmpeg-7.1.5"
-set "SUB_GIT=%ROOT%\.git\modules\third_party\ffmpeg-7.1.5"
+rem Called for video-enabled builds. The pinned FFmpeg source is downloaded as
+rem the official release archive (tools\fetch_ffmpeg.sh, SHA-256 verified), not
+rem cloned with `git submodule update`, so a zip checkout without git history
+rem gets it the same way. The download is cached in build\downloads, so a
+rem re-run costs nothing.
+:ensure_ffmpeg
+set "FF_SRC=%ROOT%\third_party\ffmpeg-7.1.5"
 
-if exist "%SUB_SRC%\configure" (
-    if "%~1"=="1" echo   submodule  ok       %SUB_SRC%
+if exist "%FF_SRC%\configure" (
+    if "%~1"=="1" echo   ffmpeg     ok       %FF_SRC%
     exit /b 0
 )
 echo.
-echo ==^> FFmpeg submodule ^(%SUB_PATH%, shallow^)
+echo ==^> FFmpeg source ^(third_party\ffmpeg-7.1.5^)
+"%KITBIN%\sh.exe" "%ROOT%\tools\fetch_ffmpeg.sh"
+if errorlevel 1 goto ffmpeg_failed
 
-rem A registered module repository with no objects cannot be updated shallowly.
-rem Only discard one that is provably empty, so a good clone is never thrown away.
-if exist "%SUB_GIT%\config" if not exist "%SUB_SRC%\configure" (
-    git.exe -C "%SUB_GIT%" rev-parse --verify --quiet HEAD >nul 2>&1
-    if errorlevel 1 (
-        echo     removing an interrupted module repository
-        rmdir /s /q "%SUB_GIT%"
-    )
-)
-
-git.exe -C "%ROOT%" submodule update --init --depth 1 -- "%SUB_PATH%"
-if errorlevel 1 goto submodule_failed
-
-if not exist "%SUB_SRC%\configure" (
-    echo error: %SUB_PATH% checked out but configure is still missing
+if not exist "%FF_SRC%\configure" (
+    echo error: third_party\ffmpeg-7.1.5 unpacked but configure is still missing
     exit /b 1
 )
 exit /b 0
 
-:submodule_failed
+:ffmpeg_failed
 echo.
-echo error: could not fetch %SUB_PATH%
-echo        Retry, then:
-echo          git submodule update --init third_party/ffmpeg-7.1.5
+echo error: could not fetch the pinned FFmpeg source
+echo        Retry, then put build\downloads\ffmpeg-7.1.5.tar.xz in place, or:
+echo          "%KITBIN%\sh.exe" tools\fetch_ffmpeg.sh
 echo        Or use --no-video to build without WebM backgrounds.
 exit /b 1
 
