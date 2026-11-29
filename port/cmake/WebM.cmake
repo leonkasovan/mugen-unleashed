@@ -6,17 +6,36 @@ function(mugen_enable_webm target root)
         message(FATAL_ERROR "WebM requires the pinned FFmpeg source: sh tools/fetch_ffmpeg.sh")
     endif()
     # CMake is using Ninja, but FFmpeg's generated makefiles require GNU Make.
-    find_program(MUGEN_WEBM_MAKE NAMES gmake make NO_CMAKE_FIND_ROOT_PATH)
-    if(CMAKE_HOST_WIN32 AND MUGEN_WEBM_MAKE)
-        # A Git/MSYS shell would put /c/... paths in the generated Makefile;
-        # native devkit make cannot read those. Match the shell to make.
-        get_filename_component(make_dir "${MUGEN_WEBM_MAKE}" DIRECTORY)
-        find_program(MUGEN_WEBM_SH NAMES sh PATHS "${make_dir}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+    if(CMAKE_HOST_WIN32)
+        # Search PATH in directory order for a matched pair. find_program with
+        # NAMES gmake make can pick an unrelated gmake.exe later on PATH ahead
+        # of the devkit's make.exe. A Git/MSYS sh is also not interchangeable
+        # with the devkit's sh: it can write paths native make cannot read.
+        # Don't cache the pair: a reconfigure must pick up PATH changes.
+        set(webm_make "")
+        set(webm_sh "")
+        file(TO_CMAKE_PATH "$ENV{PATH}" host_paths)
+        foreach(dir IN LISTS host_paths)
+            if(NOT IS_DIRECTORY "${dir}" OR NOT EXISTS "${dir}/sh.exe")
+                continue()
+            endif()
+            foreach(name make.exe gmake.exe)
+                if(EXISTS "${dir}/${name}")
+                    set(webm_make "${dir}/${name}")
+                    set(webm_sh "${dir}/sh.exe")
+                    break()
+                endif()
+            endforeach()
+            if(webm_make)
+                break()
+            endif()
+        endforeach()
     else()
-        find_program(MUGEN_WEBM_SH NAMES sh NO_CMAKE_FIND_ROOT_PATH)
+        find_program(webm_make NAMES gmake make NO_CMAKE_FIND_ROOT_PATH)
+        find_program(webm_sh NAMES sh NO_CMAKE_FIND_ROOT_PATH)
     endif()
-    if(NOT MUGEN_WEBM_SH OR NOT MUGEN_WEBM_MAKE)
-        message(FATAL_ERROR "WebM needs a host POSIX shell and GNU Make (on Windows, use a devkit bin directory)")
+    if(NOT webm_sh OR NOT webm_make)
+        message(FATAL_ERROR "WebM needs a host POSIX shell and GNU Make (on Windows, put a devkit bin directory containing both on PATH)")
     endif()
 
     if(ANDROID)
@@ -42,11 +61,11 @@ function(mugen_enable_webm target root)
         COMMAND "${CMAKE_COMMAND}" -E remove_directory "${work}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${work}"
         COMMAND "${CMAKE_COMMAND}" -E chdir "${work}"
-            "${MUGEN_WEBM_SH}" "${root}/tools/configure_webm.sh" "${source}" "${MUGEN_WEBM_SH}"
+            "${webm_sh}" "${root}/tools/configure_webm.sh" "${source}" "${webm_sh}"
             --enable-cross-compile ${platform}
             "--ar=${CMAKE_AR}" "--nm=${CMAKE_NM}" "--ranlib=${CMAKE_RANLIB}" "--strip=${CMAKE_STRIP}"
         COMMAND "${CMAKE_COMMAND}" -E chdir "${work}" "${CMAKE_COMMAND}" -E env
-            TMPDIR=./tmp TMP=./tmp TEMP=./tmp "${MUGEN_WEBM_MAKE}" -j4 -s V=1 "SHELL=${MUGEN_WEBM_SH}"
+            TMPDIR=./tmp TMP=./tmp TEMP=./tmp "${webm_make}" -j4 -s V=1 "SHELL=${webm_sh}"
         DEPENDS "${source}/configure" "${root}/tools/configure_webm.sh" "${root}/port/cmake/WebM.cmake"
         COMMENT "Building pinned FFmpeg for WebM backgrounds"
         VERBATIM)

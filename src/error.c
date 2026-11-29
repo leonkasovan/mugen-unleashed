@@ -132,7 +132,9 @@ void Error_Exit(void)
     }
     g_onActivate = NULL;
     if (g_game != NULL && g_game->game_dir[0] != '\0') {
-        _chdir(g_game->game_dir);
+        /* A failed directory change must not prevent the error report. */
+        int chdir_result = _chdir(g_game->game_dir);
+        (void)chdir_result;
     }
     text[sizeof(text) - 1] = '\0';
     Error_ShowDialog(text, "M.U.G.E.N Error");

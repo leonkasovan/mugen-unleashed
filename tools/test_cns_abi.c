@@ -4,6 +4,7 @@
  * unused game-controller branches are discarded by the linker. */
 #include "mugen.h"
 #include <assert.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <setjmp.h>
 /* Run from the CRT directly; no SDLmain library is linked by this harness. */
@@ -24,6 +25,13 @@ static int key_count, ini_reads;
 static char clipboard[8192];
 void SDL_AtomicLock(SDL_SpinLock *lock) {assert(*lock==0);*lock=1;}
 void SDL_AtomicUnlock(SDL_SpinLock *lock) {assert(*lock==1);*lock=0;}
+/* ShaderSet's one-shot warning uses CAS; this harness has only one thread. */
+SDL_bool SDLCALL SDL_AtomicCAS(SDL_atomic_t *atomic, int oldval, int newval)
+{
+    if (atomic->value != oldval) return SDL_FALSE;
+    atomic->value = newval;
+    return SDL_TRUE;
+}
 static GameVars game;
 static Player player;
 static CharData owner;

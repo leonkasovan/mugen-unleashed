@@ -313,7 +313,9 @@ restart:
 
     Log_Printf("Deinitializing...\n");
     if (g_game != NULL && g_game->game_dir[0] != '\0') {
-        _chdir(g_game->game_dir);
+        /* Restoring the directory is best-effort; always finish teardown. */
+        int chdir_result = _chdir(g_game->game_dir);
+        (void)chdir_result;
     }
     System_Deinit();
     free(g_cmdline);

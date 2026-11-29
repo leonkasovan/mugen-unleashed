@@ -109,7 +109,9 @@ static void test_zss_ai_map(void)
         "MapSet{map:once;value:var(2):=var(2)+1}\n"
         "MapReset{}\nif map(mixed)=0 && map(once)=0 {var(3):=74;}\n";
     if (!Zss_CompileProgram(source,strlen(source),&owner,&program,&diagnostic)) {
-        fprintf(stderr,"map program %zu:%zu: %s\n",diagnostic.line,diagnostic.column,diagnostic.message);abort();
+        fprintf(stderr, "map program %" PRIu32 ":%" PRIu32 ": %s\n",
+                diagnostic.line, diagnostic.column, diagnostic.message);
+        abort();
     }
     player.var[1]=player.var[2]=player.var[3]=0;
     assert(Zss_RunBody(program,0,&player,run_map_leaf,&owner,&result));

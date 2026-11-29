@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pure host CNS/controller tests. No SDL library or window is needed: the
-# SDL2 declarations supply types; the harness supplies explicit lock/mixer stubs.
+# SDL2 declarations supply types; the harness supplies explicit atomic/mixer stubs.
 # CC/CFLAGS/LDFLAGS select a native or cross compiler; RUNNER can run a cross
 # binary (for example qemu-i386-static). SANITIZE=1 enables ASan/UBSan.
 set -eu
@@ -23,6 +23,8 @@ FLAGS="$FLAGS -Ithird_party/lua-5.1.4/src -Ithird_party/libresample/include"
 # engine units despite gc-sections. Eliminate them before the MinGW link.
 case "$($CC -dumpmachine)" in
     *mingw*) FLAGS="$FLAGS -flto=auto" ;;
+    # Match the engine Makefile: compat_linux.c needs RTLD_DEFAULT on glibc.
+    *linux*) FLAGS="$FLAGS -D_GNU_SOURCE" ;;
 esac
 ZSS_SOURCES=""
 ZSS_LEAF=""
