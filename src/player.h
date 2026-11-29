@@ -516,7 +516,15 @@ typedef struct CharData {
     char *quotes[CHAR_QUOTE_COUNT]; /* 0x754 [Quotes] victory0..victory99 */
     int quote_count;            /* 0x8E4 */
     int trigger_expr_count;     /* 0x8E8 expressions on trigger lines */
-    int pad_8EC;                /* 0x8EC never accessed by the game */
+    int mugenversion_zss;       /* 0x8EC port addition: reuses the original's unused pad_8EC word.
+                                 * [Info] mugenversion read the way Ikemen reads it, [major, minor]
+                                 * in one word, for the ZSS mugenVersion trigger only
+                                 * (Version_ParseZss). Reusing this slot -- which the original
+                                 * never accesses -- keeps the exact 0x8F8 size and every field
+                                 * offset, including the ones below. A second value is required:
+                                 * mugenversion at 0x0B4 is Version_Parse's lossy decimal encoding,
+                                 * which cannot tell "1.10" from "1.1", and Ikemen reports those
+                                 * differently. */
     int expr_count;             /* 0x8F0 expressions compiled by Expr_Compile */
     int lua_ref;                /* 0x8F4 Lua registry reference of the character table (constants in "const") */
 } CharData;

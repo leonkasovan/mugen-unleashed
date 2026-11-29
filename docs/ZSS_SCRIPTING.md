@@ -163,7 +163,17 @@ if mugenVersion(major) = 1 && mugenVersion(minor) = 1 {
 }
 ```
 
-Only exactly `1.0` and `1.1` keep their parts. Everything else normalizes to WinMugen, `major 0` and `minor 5`: a missing or absent `[Info] mugenversion`, `0.98`, a date-style value, or any version the engine does not know. Write `mugenVersion(major) = 0` rather than testing for a specific WinMugen minor if you only mean "not 1.x". This normalization belongs to the trigger alone; the engine's own compatibility checks still use the raw parsed value.
+The bare form `mugenVersion` is the version as a float, `major + minor / 10` — so `1.0`, `1.1` and `0.5` for WinMugen. It is what the stock `common1.cns.zss` uses, and `mugenVersion < 1.0` is the usual WinMugen test. Both forms work:
+
+```zss
+if mugenVersion >= 1.0 {
+    ; M.U.G.E.N 1.0 or 1.1
+}
+```
+
+Only exactly `1.0` and `1.1` keep their parts. Everything else normalizes to WinMugen, `major 0` and `minor 5`: a missing or absent `[Info] mugenversion`, `0.98`, a date-style value, or any version the engine does not know. Write `mugenVersion(major) = 0` rather than testing for a specific WinMugen minor if you only mean "not 1.x".
+
+The DEF components are read as separate integers, as Ikemen does, so two spellings are not what a decimal reading suggests: `1.10` is major 1 and minor **10** (WinMugen, not 1.1), and `1.01` is major 1 and minor **1** (1.1). `1.1`, `1.1.5` and `01.1` all report 1.1. This normalization belongs to the trigger alone; the engine's own compatibility checks still use the raw parsed `mugenversion`.
 
 A character with no loaded data reports `0` for both parts. The name is ZSS-only: the legacy CNS parser still rejects `mugenVersion` as an invalid trigger.
 

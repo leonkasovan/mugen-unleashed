@@ -4,6 +4,9 @@
 #include "mugen.h"
 #include <assert.h>
 #include "../src/char.c"
+#ifdef main
+#undef main
+#endif
 
 static Stream archive, local, fallback;
 static StateDefs collection;

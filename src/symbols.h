@@ -750,6 +750,8 @@ int __cdecl Input_UpdateMap(void);
 /* 0x00421820 */ int __cdecl Str_IsVersionNumber(const char *s);
 /* 0x00421850 */ unsigned int __cdecl Version_ParseDate(const char *s);
 /* 0x004218e0 */ unsigned int __cdecl Version_Parse(const char *s);
+/* Port addition: Ikemen-style [major, minor] for ZSS mugenVersion. */
+unsigned int Version_ParseZss(const char *s);
 /* 0x00421990 */ void __cdecl Rng_Seed(int seed);
 /* 0x004219f0 */ int __cdecl Random_Next(void);
 /* 0x00421a40 */ void __cdecl Debug_ResetLifePowerTime(void);

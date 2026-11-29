@@ -472,6 +472,71 @@ unsigned int Version_Parse(const char *s)
 }
 
 /*
+ * Port addition: Ikemen's ParseMugenVersion, as [major, minor] in one word.
+ *
+ * The ZSS mugenVersion trigger reports the version the way Ikemen does, and
+ * Ikemen reads the DEF value digit by digit -- SplitAndTrim on '.', then
+ * strconv.ParseUint per part. So "1.10" is major 1 minor 10 (which Ikemen's
+ * final comparison treats as neither 1.0 nor 1.1, i.e. WinMugen) and "1.01"
+ * is major 1 minor 1, i.e. 1.1. Version_FromNumber cannot express that: it
+ * collapses 1.10 and 1.1 to the same word and drops a leading zero from the
+ * minor, so the spelling has to be read from the DEF text.
+ *
+ * Only exactly 1.0 and 1.1 are kept; everything else is WinMugen {0, 5},
+ * matching Ikemen. The legacy compat_version value stays Version_Parse's.
+ */
+unsigned int Version_ParseZss(const char *s)
+{
+    unsigned int part[2] = {0, 0};
+    int index, digits, c, ignore;
+
+    if (s == NULL) {
+        return 0x00000005u;        /* WinMugen: 0.5 */
+    }
+    index = 0;                     /* which component is being read */
+    digits = 0;                    /* it has at least one digit (not "1.") */
+    ignore = 0;                    /* past the second component: Ikemen stops */
+    while ((c = (unsigned char)*s++) != '\0') {
+        if (c == '.') {
+            if (!ignore && !digits) {
+                return 0x00000005u; /* an empty component */
+            }
+            if (++index > 1) {
+                ignore = 1;        /* a third component is never read */
+            }
+            digits = 0;
+            continue;
+        }
+        if (Char_IsSpace(c)) {
+            continue;              /* Ikemen trims each component */
+        }
+        if (!Char_IsDigit(c)) {
+            return 0x00000005u;
+        }
+        digits = 1;
+        if (!ignore) {
+            /* Ikemen parses each component as a uint16 and treats an overflow
+             * as an error, i.e. WinMugen. Saturating at 2 is equivalent: only 0
+             * and 1 survive the comparison below, and it keeps the arithmetic
+             * from wrapping. */
+            if (part[index] > 1) {
+                part[index] = 2;
+            } else {
+                part[index] = part[index] * 10u + (unsigned int)(c - '0');
+            }
+        }
+    }
+    if (!ignore && !digits) {
+        return 0x00000005u;
+    }
+    /* Only exactly 1.0 and 1.1 keep their parts; everything else is WinMugen. */
+    if (part[0] == 1 && (part[1] == 0 || part[1] == 1)) {
+        return (part[0] << 16) | part[1];
+    }
+    return 0x00000005u;
+}
+
+/*
  * 0x00421990: seeds the session RNG (Park-Miller, modulus 0x7FFFFFFF,
  * multiplier 16807) with `seed`, or with the time for 0; seeds of 0 and
  * 0x7FFFFFFF or more become 1.

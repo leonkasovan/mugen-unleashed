@@ -664,14 +664,24 @@ int Trigger_ParseCtx(const char *s, CharData *owner, ExprValue *tokens, char *ty
         strcpy(t.data,key);pos=(int)(e-s)+1;
     }
     if (t.id==TRIGGER_ZSS_MUGENVERSION) {
-        if(s[pos++]!='(') goto fail;
-        while(is_blank(s[pos])) pos++;
-        pos=read_word(s,pos,word,sizeof(word),0,&len);if(pos<0) goto fail;
-        if(!_stricmp(word,"major")) t.value=0;
-        else if(!_stricmp(word,"minor")) t.value=1;
-        else goto fail;
-        while(is_blank(s[pos])) pos++;
-        if(s[pos++]!=')') goto fail;
+        /* Two forms, as in Ikemen's ZSS:
+         *   mugenVersion(major) / mugenVersion(minor)  -- an integer part
+         *   mugenVersion                               -- the version as a float
+         * The stock common1.cns.zss compares the float form ("mugenVersion <
+         * 1.0"), so requiring the parenthesised one rejected the whole file. */
+        while (is_blank(s[pos])) pos++;
+        if (s[pos] == '(') {
+            pos++;
+            while(is_blank(s[pos])) pos++;
+            pos=read_word(s,pos,word,sizeof(word),0,&len);if(pos<0) goto fail;
+            if(!_stricmp(word,"major")) t.value=0;
+            else if(!_stricmp(word,"minor")) t.value=1;
+            else goto fail;
+            while(is_blank(s[pos])) pos++;
+            if(s[pos++]!=')') goto fail;
+        } else {
+            t.value=-1;     /* bare: compared as a float, not an int part */
+        }
     }
     /* Function forms: ishelper(ID), numhelper(ID), numexplod(ID), numtarget(ID). */
     if (t.id == TRIGGER_ISHELPER || t.id == TRIGGER_NUMHELPER || t.id == TRIGGER_NUMEXPLOD ||
@@ -869,6 +879,11 @@ int Trigger_ParseCtx(const char *s, CharData *owner, ExprValue *tokens, char *ty
     if (t.id != TRIGGER_GETHITVAR && t.id != TRIGGER_CONST && t.id != TRIGGER_STAGEVAR) {
     no_args:
         t.is_float = 0;
+        /* The bare mugenVersion form is the version as a float, so its
+         * comparison ("mugenVersion < 1.0") must parse and compare as one. */
+        if (t.id == TRIGGER_ZSS_MUGENVERSION && t.value < 0) {
+            t.is_float = 1;
+        }
     }
 
     /* Result type and the parameters some triggers read before the end of the call. */
@@ -1593,27 +1608,30 @@ static int Trigger_EvalZssNumeric(Player *target, const Trigger *t)
     } else if (t->id==TRIGGER_ZSS_POSZ) {
         value.f=0;type=EXPR_FLOAT;
     } else if (t->id==TRIGGER_ZSS_MUGENVERSION) {
-        unsigned int v;
         /* Port addition (ZSS): the M.U.G.E.N version of target -- the redirected
          * player, else the caller -- matching Ikemen's mugenVersion(major|minor).
          *
-         * Ikemen normalizes: only exactly 1.0 and 1.1 are reported, and every
-         * other character (missing [Info] mugenversion, WinMugen 0.98, a
-         * date-style value) reports WinMugen as 0.5. This engine keeps the raw
-         * Version_Parse encoding, so 0.98 would otherwise report minor 9 and a
-         * missing value 0.0. The normalization is deliberately not applied to
-         * the engine's own g_game->compat_version comparisons: those must keep
-         * M.U.G.E.N 1.1b1's behaviour. A player with no character data reports
-         * 0.0, an unreachable state in the engine, rather than dereferencing. */
+         * Reads mugenversion_zss, which Char_LoadDef parses the way Ikemen does:
+         * the DEF components as separate integers, keeping only exactly 1.0 and
+         * 1.1 and reporting every other character as WinMugen 0.5. It cannot be
+         * derived from CharData.mugenversion, whose decimal encoding collapses
+         * "1.10" onto "1.1" and reads "1.01" as 1.0-with-hundredths -- both of
+         * which Ikemen answers differently. The engine's own compat_version
+         * comparisons keep using the legacy value. */
         if (target->data==NULL) {
-            value.i=0;type=EXPR_INT;
+            /* Unreachable in the engine; report 0 rather than dereferencing. */
+            value.i=0;
+            type=EXPR_INT;
+        } else if (t->value < 0) {
+            /* Bare form: the version as a float, major + minor / 10, so 1.1 is
+             * 1.1f and WinMugen (0.5) is 0.5f. "mugenVersion < 1.0" is then a
+             * WinMugen-only test, which is how the stock common1.cns.zss uses
+             * it. */
+            unsigned int v=target->data->mugenversion_zss;
+            value.f=(float)((v>>16)&255) + (float)(v&255) / 10.0f;
+            type=EXPR_FLOAT;
         } else {
-            v=target->data->mugenversion;
-            if (v==0x01000000 || v==0x01010000) {
-                value.i=(t->value ? (v>>16) : (v>>24))&255;
-            } else {
-                value.i=t->value ? 5 : 0;
-            }
+            value.i=(target->data->mugenversion_zss>>(t->value ? 0 : 16))&255;
             type=EXPR_INT;
         }
     } else if (t->id==TRIGGER_ZSS_JUGGLEPOINTS) {

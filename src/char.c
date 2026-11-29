@@ -697,6 +697,10 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
     }
     c->versiondate = Version_ParseDate(Ini_GetValue(def, "versiondate"));
     c->mugenversion = Version_Parse(Ini_GetValue(def, "mugenversion"));
+    /* Read the version a second way for the ZSS trigger: Ikemen parses the
+     * components as separate integers, which Version_Parse's decimal encoding
+     * cannot represent. The legacy value above is what the engine compares. */
+    c->mugenversion_zss = Version_ParseZss(Ini_GetValue(def, "mugenversion"));
     if (c->mugenversion < g_game->compat_version[1]) {
         Log_Printf("Info: %s loading in pre-1.0 compatible mode\n", c->displayname);
     }
