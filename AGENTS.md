@@ -328,8 +328,12 @@ Three things neither script can fix, all in `docs/BUILDING.md` ("Linux ARM64 cro
 
 ### GNU Make + MinGW (Windows, fully static)
 
-`build.bat` in the repository root is the supported entry point on Windows and
-needs no MSYS2: it uses a devkit's `make`/`sh`/`sed` plus PowerShell and Windows'
+`build.ps1` is the Windows PowerShell entry point. WebM is enabled by
+default: it reuses static FFmpeg archives or fetches the pinned source in
+PowerShell and builds it with the shared POSIX configure pipeline. See
+`docs/BUILDING.md` ("PowerShell"). New kits stay under `build/toolchains/`.
+
+`build.bat` is the legacy Windows entry point and needs no MSYS2: it uses a devkit's `make`/`sh`/`sed` plus PowerShell and Windows'
 own tar/bsdtar, and hands make the kit's busybox `sh` as `SHELL=`. Downloads go
 through `tools\download.ps1` (BITS, then `curl.exe`, then `Invoke-WebRequest`),
 so no `curl` or `wget` has to be installed.
@@ -440,8 +444,8 @@ PowerShell `Get-FileHash` and System32's bsdtar (no `unzip`, no `cygpath`, no
 `FindPkgConfig` dies on the `\v` in `C:\vitasdk`. Like the other ports, one
 `build.bat` exists per port: `port\arm64\build.bat`, `port\android\build.bat`,
 `port\psvita\build.bat`, plus the repository root's `build.bat` for the
-Windows/MinGW targets. Each platform has exactly one entry point — there are no
-PowerShell wrappers.
+Windows/MinGW targets. The root Windows build also has the independent
+`build.ps1` entry point; the port scripts are unchanged.
 
 VitaSDK is a release asset (`vitasdk.zip`, SHA-256 pinned in the script) and is
 unpacked to `C:/vitasdk` — one of the two sanctioned exceptions to the

@@ -4,13 +4,13 @@ Run the commands from the repository root unless noted otherwise. Start with the
 
 | Target | Build host | Entry point | Main output |
 |---|---|---|---|
-| [Windows 32-bit or 64-bit](#windows) | Windows | [`build.bat`](../build.bat) | `mugen-win32.exe` / `mugen-win64.exe` |
+| [Windows 32-bit or 64-bit](#windows) | Windows | [`build.ps1`](../build.ps1) or [`build.bat`](../build.bat) | `mugen-win32.exe` / `mugen-win64.exe` |
 | [Native Linux](#native-linux) | Linux | [`build.sh`](../build.sh) | `mugen-linux-x64`, `mugen-linux-x86` or `mugen-linux-arm64` |
 | [Linux ARM64 handheld](#linux-arm64-cross-build) | Windows | [`port/arm64/build.bat`](../port/arm64/build.bat) | `mugen-linux-arm64` |
 | [Android ARM64](#android) | Windows | [`port/android/build.bat`](../port/android/build.bat) | `mugen-android-arm64-v8a.apk` |
 | [PS Vita](#ps-vita) | Windows | [`port/psvita/build.bat`](../port/psvita/build.bat) | `mugen-psvita.vpk` |
 
-Each platform has exactly one entry point, a `build.bat` (or `build.sh` on native Linux); there are no PowerShell wrappers. Build products go under `build/`; downloads and setup scratch space normally go in `build/downloads/` and `build/tmp/`. Windows scripts can fetch setup inputs with the shared PowerShell downloader (BITS, optional `curl.exe`, then `Invoke-WebRequest`); no separately installed `curl` or `wget` is needed. Build-time compilers, SDKs and runtime graphics requirements still apply.
+Build products go under `build/`; downloads and setup scratch space normally go in `build/downloads/` and `build/tmp/`. Windows scripts can fetch setup inputs with the shared PowerShell downloader (BITS, optional `curl.exe`, then `Invoke-WebRequest`); no separately installed `curl` or `wget` is needed. Build-time compilers, SDKs and runtime graphics requirements still apply.
 
 For the standalone sprite, sound bank and path-checking utilities, see the [asset tools guide](ASSET_TOOLS.md).
 
@@ -18,20 +18,39 @@ For the standalone sprite, sound bank and path-checking utilities, see the [asse
 
 Use the 32-bit build for fidelity comparisons with the original engine. The 64-bit build is available but is not equivalent to a full compatibility or fidelity audit.
 
+### PowerShell
+
+```powershell
+.\build.ps1                 # build and install both architectures
+.\build.ps1 --build32       # Win32 only
+.\build.ps1 --build64 --debug --jobs 8
+.\build.ps1 --check         # verify prerequisites without installing or building
+```
+
+The script works from any working directory and requires Windows PowerShell 5.1 or PowerShell 7 on Windows. It does not invoke `build.bat` or require Bash or MSYS2. It uses the devkit's GNU Make and bundled `sh.exe` for inline recipes and, when FFmpeg must be compiled from source, its POSIX configure pipeline. Python is optional for merging the window icons. When execution policy blocks a local run, use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1` for that invocation.
+
+`--setup`, `--check`, and `--clean` do not build; combine them with `--build32` or `--build64` to limit the operation to one architecture. `--clean` removes only the selected release/debug build trees. `--force` refreshes managed kits and sysroots from pinned downloads. The script verifies SHA-256 before extraction and never overwrites existing game assets. Options also accept `/flag` or `-flag`.
+
+New kits install under `build/toolchains/` using Windows' built-in `tar.exe`. Existing `C:\x86devkit` and `C:\w64devkit` installations are reused when no managed kit is present. `X86DEVKIT_DIR` and `W64DEVKIT_DIR` point to **existing** kits and are never modified. `WINKIT_CACHE` can point to another directory under `build/` (default `build/downloads/`). The sysroots and executable locations are the same as for `build.bat`.
+
+**WebM is enabled by default.** The build reuses FFmpeg archives in the matching build tree or uses `FFMPEG_WIN32_DIR` / `FFMPEG_WIN64_DIR` to find a MinGW static SDK with `include/` and `lib/`. Supply `libavformat.a`, `libavcodec.a`, `libswscale.a`, and `libavutil.a` built for the selected architecture with the project's minimal WebM configuration (no extra codec-library dependencies). Otherwise, PowerShell downloads and verifies the pinned FFmpeg 7.1.5 release, unpacks it into `third_party/ffmpeg-7.1.5` with Windows `tar.exe`, and Make builds the static libraries. `FFMPEG_URL` and `FFMPEG_SHA256` can select a mirror and its verified digest. Use `--no-video` to skip FFmpeg. Models, custom sprite effects and ZSS are also enabled by default.
+
+### Legacy batch entry point
+
 ```bat
 build.bat /build32
 build.bat /build64
 build.bat /check
 ```
 
-Use just `build.bat` with no arguments to build and install both architectures. The batch file accepts `/flag` and `--flag` interchangeably.
+Use `build.bat` with no arguments to build and install both architectures. It accepts `/flag` and `--flag` interchangeably and can build FFmpeg from source.
 
 | Flag | What it does |
 |---|---|
 | `/setup` | Prepare the devkits, dependencies and game data without compiling. |
 | `/check` | Verify what is installed; neither fetch nor build. |
 | `/force` | Reinstall kits and dependency trees even if they exist. A verified download cache can still be reused. Pair with `/setup` to stop before building. |
-| `/clean` | Remove root build output and `build/tmp/`, not the game tree, download cache or installed sysroots. |
+| `/clean` | Remove root Windows build output and the batch script's staging directory, not the game tree, download cache or installed sysroots. |
 
 The script installs the MinGW kits under `C:\x86devkit` and `C:\w64devkit` by default (`X86DEVKIT_DIR` and `W64DEVKIT_DIR` override them). It verifies the pinned kit and dependency downloads, unpacks `build/sysroots/win32-sysroot` and `build/sysroots/win64-sysroot`, builds with the selected kit, and copies the stripped executable into `install/`. No MSYS2 is required. SDL2, SDL2_mixer, SDL2_ttf and their dependencies link statically; the executables still use Windows system DLLs.
 
@@ -152,7 +171,7 @@ looping repeats the whole track.
 
 ## Optional features
 
-The Windows (`build.bat`) and Linux (`build.sh`) scripts compile models, custom sprite sets, WebM backgrounds and ZSS scripting in by default; `--no-model3d`, `--no-shaderset`, `--no-video` and `--no-zss` turn any of them off. `--model3d` is still accepted as an explicit enable (it matches the default, so existing commands keep working). `--lite` turns all three off at once, the same as `--no-model3d --no-shaderset --no-video`, for a smaller, faster build. These switches can be combined, e.g. `./build.sh --no-model3d --no-shaderset --no-video`, `./build.sh --lite` or `build.bat /build32 --no-model3d --no-shaderset --no-video`. The ARM64 and PS Vita scripts also default models on and accept `--model3d` / `--no-model3d`, `--no-shaderset` and `--no-video`; the Android script keeps models opt-in (`--model3d`). All three accept `--zss` / `--no-zss`.
+The Windows (`build.ps1` and `build.bat`) and Linux (`build.sh`) scripts compile models, custom sprite sets, WebM backgrounds and ZSS scripting in by default; `--no-model3d`, `--no-shaderset`, `--no-video` and `--no-zss` turn any of them off. `--model3d` is still accepted as an explicit enable (it matches the default, so existing commands keep working). `--lite` turns all three off at once, the same as `--no-model3d --no-shaderset --no-video`, for a smaller, faster build. These switches can be combined, e.g. `./build.sh --no-model3d --no-shaderset --no-video`, `./build.sh --lite` or `build.bat /build32 --no-model3d --no-shaderset --no-video`. The ARM64 and PS Vita scripts also default models on and accept `--model3d` / `--no-model3d`, `--no-shaderset` and `--no-video`; the Android script keeps models opt-in (`--model3d`). All three accept `--zss` / `--no-zss`.
 
 For direct Make builds use `MUGEN_MODEL3D=0` and `MUGEN_SHADERSET=0`; for CMake use `-DMUGEN_MODEL3D=OFF` and `-DMUGEN_SHADERSET=OFF`. Direct Android Gradle builds use `-PmugenModel3d=OFF` and `-PmugenShaderSet=OFF`.
 
@@ -172,7 +191,7 @@ sh tools/fetch_ffmpeg.sh
 
 FFmpeg needs a host POSIX shell and GNU Make, including with Ninja-based Android and Vita builds. On Windows put a supported devkit's `bin` directory on `PATH`; for Android, the root `build.bat /setup` can install the kit. The engine does not require a system FFmpeg install or FFmpeg runtime DLLs. Distributions of the statically linked binaries must follow [FFmpeg's LGPL requirements](https://ffmpeg.org/legal.html).
 
-Use `make MUGEN_VIDEO_BG=0` (or set `MUGEN_VIDEO_BG=0` in the environment for `build.bat`/`build.sh`), `--no-video` for the port scripts, `-DMUGEN_VIDEO_BG=OFF` for direct CMake builds, or `-PmugenVideoBg=OFF` for direct Android Gradle builds.
+Use `make MUGEN_VIDEO_BG=0` (or set `MUGEN_VIDEO_BG=0` in the environment for `build.ps1`/`build.bat`/`build.sh`), `--no-video` for the build scripts, `-DMUGEN_VIDEO_BG=OFF` for direct CMake builds, or `-PmugenVideoBg=OFF` for direct Android Gradle builds.
 
 For a stage, add a layer like this and put `backdrop.webm` beside the DEF:
 

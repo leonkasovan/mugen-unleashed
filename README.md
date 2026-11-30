@@ -14,7 +14,7 @@ output paths and verification. Run these from the repository root:
 
 | Target | Command |
 |---|---|
-| [Windows](docs/BUILDING.md#windows) | `build.bat /build32` |
+| [Windows](docs/BUILDING.md#windows) | `.\build.ps1 --build32` (PowerShell) or `build.bat /build32` (cmd.exe) |
 | [Native Linux](docs/BUILDING.md#native-linux) | `./build.sh` |
 | [Linux ARM64 cross-build](docs/BUILDING.md#linux-arm64-cross-build) | `port\arm64\build.bat` |
 | [Android](docs/BUILDING.md#android) | `port\android\build.bat` |

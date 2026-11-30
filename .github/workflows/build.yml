@@ -89,7 +89,7 @@ jobs:
     name: MinGW ${{ matrix.target }} SDL2
     runs-on: windows-2022
     timeout-minutes: 90
-    # Keep both kits writable and on the checkout volume; no C: root install.
+    # Use the PowerShell builder's managed kit paths on the checkout volume.
     env:
       W64DEVKIT_DIR: ${{ github.workspace }}\build\toolchains\w64devkit
       X86DEVKIT_DIR: ${{ github.workspace }}\build\toolchains\x86devkit
@@ -101,9 +101,15 @@ jobs:
         target: [win32, win64]
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependency kits and build
-        shell: cmd
-        run: build.bat /build${{ matrix.target == 'win32' && '32' || '64' }}
+      - name: Build with default features (including WebM)
+        shell: powershell
+        run: |
+          .\build.ps1 --build${{ matrix.target == 'win32' && '32' || '64' }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dir = 'build/${{ matrix.target == 'win32' && 'mingw-sdl2' || 'mingw64-sdl2' }}'
+          if (-not (Test-Path "$dir/ffmpeg/built" -PathType Leaf)) {
+            throw "The default build did not build static FFmpeg in $dir/ffmpeg"
+          }
       - name: Smoke test Windows memory profiler
         shell: cmd
         run: |
@@ -134,6 +140,7 @@ jobs:
         shell: cmd
         run: |
           set "PATH=%W64DEVKIT_DIR%\bin;%PATH%"
+          if "${{ matrix.target }}"=="win32" set "PATH=%X86DEVKIT_DIR%\bin;%PATH%"
           python tools/check_sdl2_only.py --binary build/${{ matrix.target == 'win32' && 'mingw-sdl2' || 'mingw64-sdl2' }}/mugen-${{ matrix.target }}.exe
       # The -stripped.exe is what `make install` puts into install/, i.e. what a
       # player actually runs; the plain executable beside it keeps its symbols for
@@ -203,12 +210,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The ports' build.bat files take make/sh/cmake/ninja/pkg-config from a devkit
-      # and never download one, so install the kits (and the dependency trees) the
-      # same way the Windows job does, minus the desktop build. /setup also fetches
-      # the game tree into install/, which is the APK's asset source.
-      - name: Install dependency kits
-        shell: cmd
-        run: build.bat /setup
+      # and never download one, so install the x64 kit without a desktop build.
+      # --setup also fetches the game tree, which is the APK's asset source.
+      - name: Install dependency kit
+        shell: powershell
+        run: .\build.ps1 --setup --build64
       - name: Confirm the game tree is there
         shell: cmd
         run: |
@@ -276,9 +282,9 @@ jobs:
       # build/tmp/, and its output to build/psvita/.
       # The kits are installed the same way the Windows job does it: the Vita
       # script takes cmake/ninja/pkg-config from a devkit and never fetches one.
-      - name: Install dependency kits
-        shell: cmd
-        run: build.bat /setup
+      - name: Install dependency kit
+        shell: powershell
+        run: .\build.ps1 --setup --build64
       # The VPK packs install/ as /data, so the tree has to be there first.
       - name: Confirm the game tree is there
         shell: cmd
@@ -338,9 +344,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The arm64 script needs make/sh from a devkit and never downloads one.
-      - name: Install dependency kits
-        shell: cmd
-        run: build.bat /setup
+      - name: Install dependency kit
+        shell: powershell
+        run: .\build.ps1 --setup --build64
       # Defaults: GLES 3.0 renderer (the handhelds expose only GLES), models on,
       # glibc 2.30 for the toolchain. The dependency tree is the published
       # arm64-sysroot.zip asset, checksum-verified by the script.

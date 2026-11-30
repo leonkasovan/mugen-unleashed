@@ -492,6 +492,9 @@ CONFIG_ID    := backend=sdl2-native-v1 target=$(MUGEN_TARGET) gles=$(MUGEN_GLES)
 # makes DEBUG=1 -> DEBUG=yes recompile even though both mean "yes", so no
 # spelling change can silently reuse the other's objects.
 CONFIG_ID += debug=$(MUGEN_DEBUG) debug_raw=$(DEBUG)
+ifeq ($(WINDOWS_PS_BUILD),1)
+CONFIG_ID += win_kit=$(WINDOWS_PS_KIT)
+endif
 ifneq ($(strip $(MUGEN_WIN_SYSROOT)),)
 # The dependency tree decides which headers and archives the objects were built
 # against, so switching trees (or switching between a tree and an augmented kit)
@@ -812,6 +815,16 @@ CPPFLAGS += $(CROSS_CPPFLAGS) \
 # mugen-unleashed: local WebM backgrounds on all renderers.
 MUGEN_VIDEO_BG ?= 1
 ifeq ($(MUGEN_VIDEO_BG),1)
+ifneq ($(strip $(FFMPEG_PREBUILT_LIBS)),)
+  # A Windows static SDK can replace the in-tree FFmpeg source build.
+  ifneq ($(MUGEN_FAMILY),win32)
+    $(error FFMPEG_PREBUILT_LIBS is only supported for Windows)
+  endif
+  FFMPEG_STAMP := $(FFMPEG_PREBUILT_LIBS)
+  FFMPEG_LINK := $(FFMPEG_PREBUILT_LIBS) -lm -lbcrypt
+  CPPFLAGS += $(addprefix -I,$(FFMPEG_PREBUILT_INCLUDES))
+  CONFIG_ID += ffmpeg_includes=$(FFMPEG_PREBUILT_INCLUDES) ffmpeg_libs=$(FFMPEG_PREBUILT_LIBS)
+else
   FFMPEG_SRC := $(abspath $(TP_DIR)/ffmpeg-7.1.5)
   FFMPEG_BUILD := $(abspath $(BUILD)/ffmpeg)
   FFMPEG_STAMP := $(FFMPEG_BUILD)/built
@@ -827,8 +840,9 @@ ifeq ($(MUGEN_VIDEO_BG),1)
   else ifneq ($(strip $(CROSS_COMPILE)),)
     FFMPEG_ARCH_FLAGS := --enable-cross-compile --target-os=linux --arch=$(firstword $(subst -, ,$(TRIPLE))) --cross-prefix="$(CROSS_COMPILE)"
   endif
-  ENGINE_DEFS += -DMUGEN_VIDEO_BG
   CPPFLAGS += -I$(FFMPEG_BUILD) -I$(FFMPEG_SRC)
+endif
+  ENGINE_DEFS += -DMUGEN_VIDEO_BG
 endif
 CONFIG_ID += video_bg=$(MUGEN_VIDEO_BG)
 
@@ -1041,6 +1055,12 @@ endif
 
 ifeq ($(MUGEN_VIDEO_BG),1)
 $(OBJ_DIR)/src/video_bg.o: $(FFMPEG_STAMP)
+ifeq ($(strip $(FFMPEG_PREBUILT_LIBS)),)
+
+# A leftover stamp is not a usable cache if any static archive was removed.
+ifneq ($(words $(wildcard $(FFMPEG_LIBS))),$(words $(FFMPEG_LIBS)))
+$(FFMPEG_STAMP): FORCE
+endif
 
 # Build FFmpeg again when its own target/compiler changes, not when an
 # unrelated engine setting (model profiles, DEBUG, etc.) changes.
@@ -1056,8 +1076,13 @@ $(FFMPEG_CONFIG): FORCE
 # is passed so an overridden FFMPEG_SRC is honoured: the fetcher's own default
 # would otherwise write the tree somewhere this target never looks.
 $(FFMPEG_SRC)/configure:
+ifeq ($(WINDOWS_PS_BUILD),1)
+	@echo "FFmpeg source missing; rerun build.ps1 to download it."
+	@exit 1
+else
 	@echo "  FETCH   FFmpeg source"
 	$(Q)"$(FFMPEG_SHELL)" "$(abspath tools/fetch_ffmpeg.sh)" --dest "$(FFMPEG_SRC)"
+endif
 
 $(FFMPEG_STAMP): $(FFMPEG_CONFIG) $(FFMPEG_SRC)/configure tools/configure_webm.sh
 	@echo "  BUILD   FFmpeg (WebM)"
@@ -1068,10 +1093,27 @@ $(FFMPEG_STAMP): $(FFMPEG_CONFIG) $(FFMPEG_SRC)/configure tools/configure_webm.s
 	$(Q)$(MAKE) -C "$(FFMPEG_BUILD)" -s V=1 SHELL="$(FFMPEG_SHELL)" TMPDIR=./tmp TMP=./tmp TEMP=./tmp
 	$(Q)touch "$@"
 endif
+endif
 
 # Every generated shader header comes from its source file. The variable name is
 # the path with '/' and '.' flattened to '_' (g_shader_gles_indexed_vert), which
 # is what keeps the dialects and the model shaders from sharing a symbol.
+ifeq ($(WINDOWS_PS_BUILD),1)
+RESOURCE_GENERATOR := tools/embed_build_resources.ps1
+WINDOWS_POWERSHELL ?= powershell.exe
+EMBED_BUILD = "$(WINDOWS_POWERSHELL)" -NoProfile -ExecutionPolicy Bypass -File $(RESOURCE_GENERATOR)
+$(SHADER_HDR_DIR)/%.h: $(SRC_DIR)/shaders/% $(RESOURCE_GENERATOR)
+	@echo "  SHADER  $<"
+	$(Q)$(EMBED_BUILD) Shader "$<" "$@" "g_shader_$(subst /,_,$(subst .,_,$*))"
+
+$(CONFIG_HDR): $(CONFIG_SRCS) $(RESOURCE_GENERATOR)
+	@echo "  CONFIG  $@"
+	$(Q)$(EMBED_BUILD) Config res/configs "$@"
+
+$(LUA_HDR): $(LUA_RES_SRCS) $(RESOURCE_GENERATOR)
+	@echo "  LUA     $@"
+	$(Q)$(EMBED_BUILD) Lua res/lua "$@"
+else
 $(SHADER_HDR_DIR)/%.h: $(SRC_DIR)/shaders/% tools/embed_shader.sh
 	@echo "  SHADER  $<"
 	$(Q)sh tools/embed_shader.sh "$<" "$@" "g_shader_$(subst /,_,$(subst .,_,$*))"
@@ -1087,6 +1129,7 @@ $(CONFIG_HDR): $(CONFIG_SRCS) tools/embed_resources.sh
 $(LUA_HDR): $(LUA_RES_SRCS) tools/embed_resources.sh
 	@echo "  LUA     $@"
 	$(Q)sh tools/embed_resources.sh res/lua "$@" lua hex lua vector.lua
+endif
 
 $(OBJ_DIR)/src/configembed.o: $(SRC_DIR)/configembed.c $(CONFIG_HDR)
 $(OBJ_DIR)/src/luascripts.o: $(SRC_DIR)/luascripts.c $(LUA_HDR)
@@ -1253,11 +1296,13 @@ $(STRIPPED): $(TARGET)
 	$(Q)$(STRIP) -o $@ $(TARGET)
 
 install: $(STRIPPED)
+ifneq ($(WINDOWS_PS_BUILD),1)
 	@if ! sh tools/fetch_game_data.sh --check --dest "$(INSTALL_DIR)" >/dev/null 2>&1; then \
 	    echo "  DATA    $(INSTALL_DIR)/ (default M.U.G.E.N assets)"; \
 	    sh tools/fetch_game_data.sh --dest "$(INSTALL_DIR)" || \
 	        echo "  WARN    no game data: the binary will exit at start"; \
 	fi
+endif
 	@mkdir -p $(INSTALL_DIR)/data
 	@echo "  INSTALL $(INSTALL_DIR)/$(INSTALL_NAME)"
 	$(Q)cp $(STRIPPED) $(INSTALL_DIR)/$(INSTALL_NAME)
