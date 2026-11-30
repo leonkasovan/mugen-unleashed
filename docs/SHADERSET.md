@@ -5,6 +5,13 @@ ShaderSet applies a fragment shader to an individual 2D sprite draw. Set
 VitaGL. It uses the configured game resolution, including 640×480 on the
 RG351MP. System mode draws the original sprite.
 
+| Renderer | Effect draws | Status |
+| --- | --- | --- |
+| Desktop OpenGL (`win32`, `win64`, `linux-x64`) | Yes | All 16 `param` floats and both texture slots |
+| OpenGL ES 3.0 (Android, `linux-arm64`) | Yes | Device-verified, see "Device status" |
+| VitaGL (PS Vita) | Yes | Unverified; no computed `param` index, and `bgl_RenderedTexture` falls back to stock |
+| System (software) | No | Draws the original sprite |
+
 To turn off custom effects without rebuilding, set `ShaderSet = 0` under
 `[Video]` in `data/mugen.cfg` and restart. It defaults to `1`. To omit the
 feature from a build, use `--no-shaderset`. Either way, packs can still use
@@ -70,11 +77,67 @@ frame that produced the trail sprite.
 
 ## Stage setup
 
-Declare aliases in the stage DEF's `[Shaders]` section. Use `shader.name`,
-`shader.param0` through `shader.param15`, and the optional `shader.texN.*`
-fields on a 2D `[BG ...]` element. A `[BGCtrl ...]` with `type = ShaderSet`
-uses unprefixed fields and the existing stage controller timing and `ctrlid`
-rules. The stage element resumes its configured shader when the override ends.
+Declare aliases in the stage DEF's `[Shaders]` section, exactly as a character
+does. They are loaded into the background by `Bg_Load`, so a shader a stage
+declares can only be used by that stage's own elements and controllers.
+
+```ini
+[Shaders]
+tint = shaders/tint.frag
+pulse = shaders/pulse.frag
+```
+
+### Stage elements
+
+A 2D `[BG ...]` element wears a shader for as long as the background is
+loaded, by putting the `shader.` prefix on the element's own fields.
+
+```ini
+[BG 0]
+type = normal
+spriteno = 0,0
+id = 12
+shader.name = tint
+shader.param0 = 0.4
+shader.param15 = 0.7
+```
+
+| Field | Behavior |
+| --- | --- |
+| `shader.name` | Shader alias, as declared in this stage's `[Shaders]`. Required for any of the other fields to apply. An unknown alias logs `ShaderSet: unknown background shader` and the element draws with the stock shader. |
+| `shader.param0` through `shader.param15` | Float **literals** exposed as `param[0]` through `param[15]`. Unlike the character controller these are not expressions -- there is no player context to evaluate one against. |
+| `shader.tex1.spr`, `shader.tex2.spr` | Optional sprite from the stage's own SFF, as group and image numbers. |
+| `shader.tex1.anim`, `shader.tex2.anim` | Optional AIR action number for an animated texture. Takes precedence over the sprite in that slot, and ignores `shader.texN.spr` if the action does not exist. |
+
+An element's shader never expires: it is the baseline that a `[BGCtrl ...]`
+override returns to, and `Bg_Reset` restores it. Omitting `shader.name` skips
+the whole block, so parameters without a name have no effect.
+
+Every effect draw is one draw call per sprite, so the type of the element
+matters:
+
+| Element `type` | Effect drawn | Note |
+| --- | --- | --- |
+| `normal` | Yes | Untiled draws once; a tiled element draws once per tile, not once for the whole surface |
+| `anim` | Yes | Both untiled and tiled |
+| `parallax` | OpenGL renderer only | The software parallax path draws row by row and ignores the effect |
+| `video` | No | Decoded straight to the target |
+| `dummy`, `h*` | No | Never drawn |
+
+An element that is hidden does not draw at all, so a `visible = 0` or
+`enable = 0` `[BGCtrl ...]` also hides its shader.
+
+A parallax element is the one case the draw path decides: an OpenGL renderer
+draws it as a sheared quad through `SpriteShader_Draw` and takes the effect,
+while the software path stretches it row by row, has no per-draw hook, and
+ignores the effect rather than falling back to the stock sprite.
+
+### Stage controller overrides
+
+A `[BGCtrl ...]` with `type = ShaderSet` applies a shader for a window of
+stage time. It uses unprefixed fields and the existing controller timing and
+`ctrlid` rules, and the element resumes its configured shader when the
+override ends.
 
 ```ini
 [BGCtrlDef Example]
@@ -83,10 +146,49 @@ ctrlid = 12
 [BGCtrl Tint]
 type = ShaderSet
 time = 90, 120
-name = tint
-param0 = 0.4
-param15 = 0.7
+name = pulse
+param0 = 0.8
 ```
+
+The element and the controller are the two halves of one feature: the element
+field is the shader the element always wears, and the controller is a timed
+override of it. They compose, so a stage normally carries both.
+
+| | `[BG ...]` element | `[BGCtrl ...]` |
+| --- | --- | --- |
+| Field prefix | `shader.` | none |
+| Active | Always, for the life of the background | Only while its `time` window is open |
+| When it ends | n/a | The element returns to its own `shader.*` baseline, or draws unshaded if it had none |
+| Reach | That one element | Every element matching `ctrlid` |
+| Cost | None per tick | One lookup and a pointer compare per element per tick |
+| Reset | Restored by the background reset | Its timer restarts, so the window replays from the top of the stage |
+
+Prefer the element for a look that is part of what the element is, and the
+controller for anything on the stage clock -- a tint that arrives at a cue, a
+pulse on a `[BGCtrlDef]` `looptime` cycle, or one shader shared by several
+elements instead of repeating `shader.*` on each.
+
+Details that decide how a stage behaves:
+
+- The window is the ordinary controller window: `time = start,end` fires on
+  every tick in it, a single value fires once, an absent `time` fires on tick
+  0 only, and `time = -1` fires once on the very first tick. The timer counts
+  every tick and wraps at `looptime`, so **a `looptime` shorter than `start`
+  means the window is never reached** -- the usual reason a timed effect never
+  appears.
+- An element cannot carry parameters without a `shader.name`; the baseline is
+  skipped when the name is missing. A controller without a `name` is legal and
+  acts as a clear for its window.
+- A window that stays open across ticks does not restart the effect. `sTime`
+  and any `shader.texN.anim` run continuously through `time = 0,120` rather
+  than being reset each tick. When more than one controller matches in the same
+  tick, the last one in file order wins.
+- Scope a controller with `ctrlid`. An omitted `ctrlid` means every element,
+  and elements without an `id` are all id `0` -- the expensive case, because
+  each affected sprite is a separate draw call.
+- `type = ShaderSet` is a port addition, registered as type 21. That is below
+  the engine's `BGCTRL_TYPE_LIMIT` of 100, so it runs under the same rules as
+  every original controller type.
 
 ## Fragment interface
 
@@ -160,3 +262,41 @@ glTF 3D stage (`KOFXI_Esaka_1`), with the sprite atlas both off (default) and
 on (`SpriteAtlas = 1`). `param0 = 0` renders identically to no effect, so the
 uniform path is confirmed rather than the shader merely being always-on. VitaGL
 remains unverified.
+
+## Where the stage path lives
+
+The stage side is split across three modules; a change to one usually needs a
+matching change in the others.
+
+| Step | Code |
+| --- | --- |
+| Aliases from `[Shaders]` | `SpriteShader_Load`, called from `Bg_Load` (`src/bg.c`) |
+| Element baseline (`shader.*`) | `SpriteShader_ReadStage(e, bg, ini, "shader.", 1)`, `src/bg.c` |
+| Controller rule (unprefixed) | `SpriteShader_ReadStage(c, bg, ini, "", 0)`, `src/bg.c` `BgCtrl_Load` |
+| Controller fires | `SpriteShader_StageOverride`, from `BgCtrl_Run` |
+| Rule adopted / effect ticked | `SpriteShader_StageTick`, from `Bg_Tick` |
+| Baseline restored | `SpriteShader_StageReset`, from both `Bg_Reset` and the override ending |
+| Binding freed | `SpriteShader_Clear`, from `Bg_Free` |
+| Draw | the `SpriteShader_Draw(..., SpriteShader_Get(e))` calls in `BgElem_Draw*` |
+
+The per-object binding is a hash table keyed by the object address, so the
+element and controller pointers are stable for as long as the background is
+loaded. `Bg_Reset` resets the controller timer, which is what makes a windowed
+effect replay when the stage restarts.
+
+## Build and test coverage
+
+`MUGEN_SHADERSET` defaults to `1` in `src/mugen.h`. Setting it to `0` compiles
+the whole feature out -- the `#else` half of `src/sprite_shader.c` keeps every
+entry point as an empty function that draws the stock sprite -- so a stage
+using the syntax still loads and runs. Turn it off with `make
+MUGEN_SHADERSET=0` (`build.sh --no-shaderset`), `-DMUGEN_SHADERSET=OFF` for the
+CMake ports, `-PmugenShaderSet=OFF` for a direct Android Gradle build, or
+`port\psvita\build.bat`/`port\arm64\build.bat`/`port\android\build.bat
+--no-shaderset`. `[Video] ShaderSet = 0` is the runtime switch and does the
+same without a rebuild (`src/config.c`).
+
+`tools/test_shader_slots.sh` runs in CI (`.github/workflows/build.yml`) and
+covers the compiled-out fallback and Explod slot cleanup. It does **not** cover
+the `[BG ...]` / `[BGCtrl ...]` windows or parameter delivery -- those rely on
+the handheld verification above, so check both when touching the stage path.
