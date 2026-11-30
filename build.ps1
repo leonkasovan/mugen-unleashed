@@ -61,6 +61,36 @@ function Get-Archive([string]$Url, [string]$Hash, [bool]$Refresh = $false, [stri
     }
 }
 
+function Expand-Devkit([string]$Archive, [string]$Stage) {
+    # Windows Server 2022's bsdtar lacks the LZMA decoder for this 7-Zip
+    # payload. Prefer the standalone 7-Zip that ships on GitHub runners.
+    $sevenZip = Get-Command '7z.exe' -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty Source
+    if (-not $sevenZip) {
+        foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+            if (-not $base) { continue }
+            $candidate = Join-Path $base '7-Zip/7z.exe'
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { $sevenZip = $candidate; break }
+        }
+    }
+    if ($sevenZip) {
+        Write-Host '  unpacking with 7-Zip'
+        Invoke-Native $sevenZip @('x', '-t7z', '-y', "-o$Stage", $Archive)
+        return
+    }
+    # Newer versions of Windows tar can unpack the payload directly.
+    $tar = "$env:SystemRoot/System32/tar.exe"
+    if (Test-Path -LiteralPath $tar -PathType Leaf) {
+        try {
+            Invoke-Native $tar @('-xf', $Archive, '-C', $Stage)
+            return
+        } catch {
+            throw "$($_.Exception.Message). Install 7-Zip to extract the devkit on this Windows version."
+        }
+    }
+    throw 'Install 7-Zip to extract the devkit, or point to an existing devkit.'
+}
+
 function Install-BuildInput($Target, [bool]$IsKit) {
     if ($IsKit) {
         $destination = $Target.Kit
@@ -84,16 +114,11 @@ function Install-BuildInput($Target, [bool]$IsKit) {
         throw "Incomplete kit at $destination. Use --force to replace the managed kit."
     }
     $archive = Get-Archive $url $hash $force
-    $stage = Join-Path $scratch $top
+    $stage = Join-Path $scratch $(if ($IsKit) { 'kit' } else { $top })
     [void][IO.Directory]::CreateDirectory($stage)
     Write-Host "  extracting $archive"
     if ($IsKit) {
-        # Windows bsdtar can read the 7-Zip payload without running the SFX.
-        $tar = "$env:SystemRoot/System32/tar.exe"
-        if (-not (Test-Path -LiteralPath $tar -PathType Leaf)) {
-            throw 'Installing devkits requires Windows tar.exe; alternatively point to an existing devkit.'
-        }
-        Invoke-Native $tar @('-xf', $archive, '-C', $stage)
+        Expand-Devkit $archive $stage
     } else {
         Expand-Archive -LiteralPath $archive -DestinationPath $stage
     }
@@ -103,7 +128,9 @@ function Install-BuildInput($Target, [bool]$IsKit) {
     }
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
     if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
-    Move-Item -LiteralPath $tree -Destination $destination
+    # Both paths are in the workspace. Rename the directory in one operation;
+    # Move-Item can hit MAX_PATH while enumerating deeply nested GCC headers.
+    [IO.Directory]::Move($tree, $destination)
 }
 
 function Initialize-GameData([bool]$ReadOnly) {
@@ -141,7 +168,7 @@ function Initialize-GameData([bool]$ReadOnly) {
 }
 
 # PowerShell counterpart of tools/fetch_ffmpeg.sh (still used by the other builds).
-function Initialize-FFmpegSource {
+function Initialize-FFmpegSource([string]$Kit) {
     $name = 'ffmpeg-7.1.5'
     $destination = Resolve-BuildPath "third_party/$name"
     $configure = Join-Path $destination 'configure'
@@ -157,7 +184,9 @@ function Initialize-FFmpegSource {
         'de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f'
     }
     $archive = Get-Archive $url $hash -FileName "$name.tar.xz"
-    $tar = "$env:SystemRoot/System32/tar.exe"
+    # The devkit tar has XZ support even when the Windows build's tar does not.
+    $tar = Join-Path $Kit 'bin/tar.exe'
+    if (-not (Test-Path -LiteralPath $tar -PathType Leaf)) { $tar = "$env:SystemRoot/System32/tar.exe" }
     Write-Host "  extracting $archive"
     Invoke-Native $tar @('-xf', $archive, '-C', $scratch)
     $tree = Join-Path $scratch $name
@@ -187,7 +216,7 @@ function Get-VideoArguments($Target) {
         }
         Write-Warning "$($Target.Name): incomplete FFmpeg SDK at $sdk; using the source build instead."
     }
-    Initialize-FFmpegSource
+    Initialize-FFmpegSource $Target.Kit
     # The regular Make rules reuse the architecture-specific archives and only
     # run the configure pipeline when the source build is out of date.
     return @('MUGEN_VIDEO_BG=1', 'FFMPEG_PREBUILT_LIBS=')
@@ -277,7 +306,8 @@ try {
     Push-Location -LiteralPath $root
     $enteredRoot = $true
     if (-not $check) {
-        $scratch = Join-Path $root "build/tmp/windows-ps-$([guid]::NewGuid())"
+        $token = [guid]::NewGuid().ToString('N').Substring(0, 12)
+        $scratch = Join-Path $root "build/tmp/win-$token"
         [void][IO.Directory]::CreateDirectory($scratch)
         $env:TMP = $env:TEMP = $env:TMPDIR = $scratch
     }
