@@ -71,10 +71,10 @@ if [ "${TEST_ZSS_CONTROLLER:-0}" = 1 ]; then
     # shellcheck disable=SC2086
     ${RUNNER:-} "$OUT/test_zss_input"
     # Redirection through the real Trigger_EvalCtx, not the numeric helper
-    # alone. Includes trigger.c/expr.c itself and supplies its own boundaries,
-    # so it links a single translation unit and takes no allocator wrappers.
+    # alone. Includes trigger.c/expr.c itself and supplies its own boundaries.
+    # Trigger_ParseCtx uses the engine's _strlwr shim on POSIX; no allocator wrappers.
     # shellcheck disable=SC2086
-    $CC $FLAGS $SAN tools/test_zss_redirect.c src/cnsparse.c "$OUT/util.o" \
+    $CC $FLAGS $SAN tools/test_zss_redirect.c src/cnsparse.c src/compat_linux.c "$OUT/util.o" \
         -Wl,--gc-sections -lm -o "$OUT/test_zss_redirect"
     # shellcheck disable=SC2086
     ${RUNNER:-} "$OUT/test_zss_redirect"
