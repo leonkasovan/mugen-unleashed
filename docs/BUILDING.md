@@ -33,7 +33,7 @@ The script works from any working directory and requires Windows PowerShell 5.1 
 
 New kits install under `build/toolchains/` using 7-Zip if installed (including on GitHub Actions), or Windows `tar.exe` if it supports the archive's LZMA compression. Existing `C:\x86devkit` and `C:\w64devkit` installations are reused when no managed kit is present. `X86DEVKIT_DIR` and `W64DEVKIT_DIR` point to **existing** kits and are never modified. `WINKIT_CACHE` can point to another directory under `build/` (default `build/downloads/`). The sysroots and executable locations are the same as for `build.bat`.
 
-**WebM is enabled by default.** The build reuses FFmpeg archives in the matching build tree or uses `FFMPEG_WIN32_DIR` / `FFMPEG_WIN64_DIR` to find a MinGW static SDK with `include/` and `lib/`. Supply `libavformat.a`, `libavcodec.a`, `libswscale.a`, and `libavutil.a` built for the selected architecture with the project's minimal WebM configuration (no extra codec-library dependencies). Otherwise, PowerShell downloads and verifies the pinned FFmpeg 7.1.5 release, unpacks it into `third_party/ffmpeg-7.1.5` with the devkit's `tar.exe`, and Make builds the static libraries. `FFMPEG_URL` and `FFMPEG_SHA256` can select a mirror and its verified digest. Use `--no-video` to skip FFmpeg. Models, custom sprite effects and ZSS are also enabled by default.
+**WebM is enabled by default.** The build reuses FFmpeg archives in the matching build tree or uses `FFMPEG_WIN32_DIR` / `FFMPEG_WIN64_DIR` to find a MinGW static SDK with `include/` and `lib/`. Supply `libavformat.a`, `libavcodec.a`, `libswscale.a`, and `libavutil.a` built for the selected architecture with the project's minimal WebM configuration (no extra codec-library dependencies). Otherwise, PowerShell downloads and verifies the pinned FFmpeg 7.1.5 release, unpacks it into `third_party/ffmpeg-7.1.5` with Windows' `tar.exe`, and Make builds the static libraries. `FFMPEG_URL` and `FFMPEG_SHA256` can select a mirror and its verified digest. Use `--no-video` to skip FFmpeg. Models, custom sprite effects and ZSS are also enabled by default.
 
 ### Legacy batch entry point
 
@@ -215,7 +215,7 @@ cd install
 mugen-win32.exe -nosound -p1 kfm -p2 kfm
 ```
 
-On Linux use `./mugen-linux-x64` or the installed binary for your architecture. Check `mugen.log` for the renderer, stage and character loads. For a fidelity check, run the original and the rebuilt engine with the same scenario and timeout and compare the logs with `tools/compare_logs.py`; a successful build alone is not a fidelity check. See [binary analysis and validation](ANALYSIS.md) for context.
+On Linux use `./mugen-linux-x64` or the installed binary for your architecture. Check `mugen.log` for the renderer, stage and character loads. For a fidelity check, run the original and the rebuilt engine with the same scenario and timeout and compare the logs with `tools/compare_logs.py`; a successful build alone is not a fidelity check. See [validation](../README.md#validation) for the test gates and `AGENTS.md` for the log-comparison workflow.
 
 ### ARM64 device testing
 

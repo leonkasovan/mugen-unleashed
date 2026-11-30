@@ -36,8 +36,11 @@ Everything *we* create still goes in the project.
 ## What this is
 
 A C reconstruction of the M.U.G.E.N 1.1 Beta 1 engine, rebuilt from the original
-`mugen.exe` (32-bit PE, MSVC 2008). 83 modules in `src/`, one per module of the
-original. See `docs/ANALYSIS.md` for the binary analysis and the module map.
+`mugen.exe` (32-bit PE, MSVC 2008). The original's modules are reproduced one
+file each, alongside the port, renderer, scripting and asset-format additions;
+`src/` now holds 123 `.c` files and 92 `.h`. The original addresses and
+prototypes are in `src/symbols.h`, and each reconstructed module's header
+comment names its original address range.
 
 **Fidelity is the product.** The goal is the original's behaviour *including its
 bugs*. Do not "fix" quirks: they are documented in each function's comment
@@ -47,7 +50,8 @@ in the code.
 ## Layout
 
 ```
-src/            83 .c + 52 .h — the engine, one file per original module
+src/            123 .c + 92 .h — the engine: the reconstructed original modules
+                plus the port, renderer, scripting and asset additions
   mugen.h       common header; type headers describe the original's structs
   symbols.h     every prototype and global, with the original's addresses
   globals.c     the globals, with their initial values from the original .data
@@ -55,13 +59,14 @@ src/            83 .c + 52 .h — the engine, one file per original module
   sdl2video.c   explicit engine display operations over SDL2
   sdl2surface.c shared SDL2 scaler, proven against SDL_gfx by test_zoomdiff
   mugen.rc      error dialog (200), version info, icon 101 from res/icons
-third_party/    Lua 5.1.4, libpng 1.2.38, glad 2.1, minizip 0.15, lz4 1.10.0
-                (sprite format 13, a mugen-unleashed addition), sdk,
-                libresample, vitagl,
+third_party/    Lua 5.1.4, libpng 1.2.38, glad 2.1 and glad-es-3.0, minizip
+                0.15, lz4 1.10.0 (sprite format 13, a mugen-unleashed addition),
+                ggpo (rollback netplay), sdk, libresample, vitagl,
                 cgltf-1.14 and stb (upstream desktop 3D model support).
                 ffmpeg-7.1.5 is NOT tracked: tools/fetch_ffmpeg.sh downloads the
                 release archive into it (docs/BUILDING.md, "WebM video backgrounds")
-port/*/cmake/   platform-only CMake helpers; no root MSVC build
+port/cmake/     platform-only CMake helpers (also port/psvita/cmake/); no root
+                MSVC build
 build.bat       installs the two Windows devkits + dependency trees, then builds
 build.sh        the same job natively on Linux: verifies the -dev packages,
                 fetches the game data, builds and installs
@@ -81,7 +86,9 @@ port/           android/, psvita/ and arm64/ — the platform ports, each with a
                 cmd.exe build.bat as its only entry point (the MSYS2 build.sh
                 scripts were removed; the plan documents below still name them
                 as a record of what was done, not as instructions)
-docs/           ANALYSIS.md, SDL2_ONLY_PLAN.md, BUILDING.md, LUA.md
+docs/           BUILDING.md, 3D_STAGES.md, ASSET_TOOLS.md, CNS_SCRIPTING.md,
+                LUA_SCRIPTING.md, ROLLBACK.md, SFFv3.md, SHADERSET.md,
+                ZSS_SCRIPTING.md
 install/        a real M.U.G.E.N 1.1b1 installation (untracked, for testing;
                 tools/fetch_game_data.sh fetches it when absent)
 build/          all build output (git-ignored) — layout below
@@ -94,7 +101,6 @@ Each entry point owns its own subtree and never writes into another's.
 | Path | Written by | Contents |
 |---|---|---|
 | `build/mingw-sdl2/` | root `Makefile` (Windows, default) | `obj/`, `lib/`, `mugen-win32.exe`, `-stripped.exe` (SDL2 backend) |
-
 | `build/mingw64-sdl2/` | plain `make` with the 64-bit kit on `PATH`, or `make MUGEN_TARGET=win64` (Windows, experimental) | the same shape, `mugen-win64.exe` |
 | `build/<linux-target>-sdl2/` | root `Makefile` (Linux) | same shape, `mugen-linux-<arch>` |
 | `build/<linux-target>-<cross-prefix>-<sdl>/` | root `Makefile` with `CROSS_COMPILE=`/`XSYSROOT=` (via `port\arm64\build.bat`) | same shape, `mugen-linux-<arch>-<prefix>`; the dependency tree it links against is `build/sysroots/arm64-sysroot/` |
@@ -102,8 +108,8 @@ Each entry point owns its own subtree and never writes into another's.
 | `build/mingw-debug/` | `make DEBUG=1 BUILD=build/mingw-debug` | an explicit `BUILD=` override |
 | `build/linux-arm64-<prefix>-sdl2-debug/` | `port\arm64\build.bat --debug` | the same shape, built `-O0 -g3 -DMUGEN_DEBUG`. A separate tree is what keeps the two modes' objects apart; the config stamp also records `debug=`/`debug_raw=`, so even an explicit `BUILD=` shared by both modes recompiles instead of reusing release objects under the `-debug` name |
 | `build/psvita*/` | `port\psvita\build.bat` (default `build/psvita/`) or `port/psvita/CMakeLists.txt` by hand (`BUILD=<dir>` picks another) | `mugen`, `mugen-psvita[-debug].self`, `mugen-psvita[-debug].vpk`, `vita-mugen.cfg` |
-| `build/android/` | `port\android\build.bat` or `port\android\build.bat` | `toolchains/` (JDK/SDK/NDK/CMake, `env.sh`/`env.bat`), `sdl2/<abi>/`, `android-deps/<abi>/`, `android-deps-src/`, `sources/`, `build-sdl2/`, `gradle-user-home/`, `asset-list.txt`, `mugen-android-<abi>[-debug].apk` |
-| `build/baseline/` | hand-made, kept on purpose | SDL1 reference binary and log used by the log-comparison workflow |
+| `build/android/` | `port\android\build.bat` | `toolchains/` (JDK/SDK/NDK/CMake, `env.sh`/`env.bat`), `sdl2/<abi>/`, `android-deps/<abi>/`, `android-deps-src/`, `sources/`, `build-sdl2/`, `gradle-user-home/`, `asset-list.txt`, `mugen-android-<abi>[-debug].apk` |
+| `build/baseline/` | hand-made, not tracked | an SDL1 reference binary and log for log comparison; recreate it from commit `6753f6b` when needed |
 
 Three of those are not any single entry point's private output, so they are named
 by *kind* rather than by owner and every script uses the same ones:
@@ -118,9 +124,9 @@ Two rules follow from the "keep temporary files inside the project" rule above:
 
 - **Delete only what you created, or whose owner the table names.** The table
   maps the common cases; it is not a whitelist. `make` accepts any `BUILD=<dir>`,
-  and `build/mingw64/` (the experimental win64 target) is a legitimate output
-  too, so a directory that is absent from the table may still be someone's
-  build. "Not in the table" is not evidence of garbage.
+  and a tree from an older entry point (such as `build/mingw64/`) is a
+  legitimate output too, so a directory that is absent from the table may still
+  be someone's build. "Not in the table" is not evidence of garbage.
 - Fair game: scratch files from your own session — probe programs, stub headers,
   one-off scripts, the `.exe`/`.log` your runs produced. Remove those when you
   are done instead of letting them accumulate; several debugging scripts and
@@ -177,8 +183,8 @@ builds Linux x64/arm64 and an experimental `win64` target (a 64-bit static kit).
 On Windows the target follows the compiler's own triple, so the kit on `PATH`
 chooses it: `x86devkit`'s `i686-w64-mingw32` gcc builds win32, `w64devkit`'s
 `x86_64-w64-mingw32` gcc builds win64 — no variable needed, and `MUGEN_TARGET=`
-still overrides. See `PLANS.md` for what is still outstanding on the 64-bit side,
-and do not describe either as verified until the offsets above are dealt with.
+still overrides. Do not describe either as verified until the offsets above are
+dealt with.
 
 Output names: `mugen-win32.exe`, `mugen-win64.exe`, `mugen-linux-<arch>`;
 a `DEBUG=1` build appends `-debug` (`mugen-win32-debug.exe`,
@@ -186,7 +192,7 @@ a `DEBUG=1` build appends `-debug` (`mugen-win32-debug.exe`,
 and `mugen-android-<abi>-debug`, `mugen-psvita.vpk` and
 `mugen-psvita-debug.vpk`).
 SDL2 is the only backend; root MSVC/CMake is removed. Android and Vita retain
-platform CMake. See `docs/SDL2_ONLY_PLAN.md` for the implementation record.
+platform CMake.
 
 ### Linux (same Makefile, auto-detected)
 
@@ -195,7 +201,7 @@ triple. See `docs/BUILDING.md` for the dependency list.
 
 ```sh
 ./build.sh            # check, fetch game data if absent, build, install
-make -j8              # build/linux-x64/mugen-linux-x64
+make -j8              # build/linux-x64-sdl2/mugen-linux-x64
 make install          # → install/mugen-linux-x64 (not a .exe)
 ```
 
@@ -212,8 +218,7 @@ points as `src/gles_render.c`), links no `-lGL -lGLU`, and embeds its GLSL ES
 programs from `src/shaders/gles/` into the binary (no `data/gles/` files).
 `linux-x64` and the Windows
 targets keep desktop GL — they are the reference builds. `make MUGEN_GLES=0`
-(or `=1`) overrides the default. See `PROBLEMS.md` (P1) and
-`docs/BUILDING.md`.
+(or `=1`) overrides the default. See `docs/BUILDING.md`.
 
 ### Cross-compiling a Linux target
 
@@ -297,8 +302,7 @@ variable over an exported one.
 
 
 **Pad binding.** Every SDL2 target binds controllers through SDL's
-game-controller semantics (`MUGEN_GAMEPAD_POLICY`, `src/mugen.h`), configured by
-`[P<n> Gamepad]` in `mugen.cfg`; a missing group falls back to the built-in
+game-controller semantics, configured by `[P<n> Gamepad]` in `mugen.cfg`; a missing group falls back to the built-in
 1..11 layout and is written into the file. The raw `[P<n> Joystick]` indices are
 the original model and only line up with a pad whose axis/hat/button topology
 matches the PC pad they were written for — on a handheld the d-pad arrives as
@@ -497,7 +501,7 @@ bundles another file, `--no-shader-compiler` none. `VITA_LIBS_URL` /
 This repository is indexed in **codebase-memory-mcp** (CBM), a code knowledge
 graph. Prefer it over `grep`/`find` for structural questions — where something is
 defined, who calls it, what a file contains. It returns precise results in a
-fraction of the tokens that grepping a 78-module tree costs.
+fraction of the tokens that grepping the 123-module `src/` tree costs.
 
 Project name: **`C-Projects-mugen-unleashed`**. Always pass it as `--project`.
 
@@ -703,7 +707,7 @@ and [docs/SFFv3.md](docs/SFFv3.md) for atlas conversion and the wire format.
 synthetic outputs recorded at `6753f6b`. `test_render_baseline.sh` checks three
 render fixtures. No SDL1 development headers/libraries are needed. Keep the
 fixture hashes fixed; never regenerate expected values from a failing candidate.
-Historical SDL1 differential evidence remains in Git and SDL2_PLAN.md.
+Historical SDL1 differential evidence remains in Git.
 
 The Android port has a host suite under `port/android/tests/`: its own
 CMakeLists compiles `src/` except the Windows entry point, the desktop GL
@@ -717,7 +721,7 @@ Those cover pieces the desktop build cannot reach.
 **2. Log comparison — does it behave like the original?**
 
 Behaviour is validated by **running both binaries on the same scenario and
-diffing `mugen.log`** (`docs/ANALYSIS.md`, "Validation").
+diffing `mugen.log`** (see the commands below).
 
 `install/` holds a real M.U.G.E.N 1.1b1 tree, so tests can be run end to end.
 `make install` puts the static executable there for you; on first run it writes
@@ -906,8 +910,7 @@ drawn fps 10.06 -> 12.26 (t=6.02) over 5 interleaved pairs. It does not reach 60
 (18.07 -> 16.90 ms). Note OpenGL alone is *not* an improvement over System for
 drawn frames, and System + fix trades game rate for draw rate. The remaining
 in-match cost is the software scaler (`Soft_Scale` 18.6 %, `Blend_Scale` 11.8 %)
-plus `Expr_EvalCtx` 17.9 % and `Trigger_EvalCtx` 11.2 %. Full matrix in
-PLANS.md.
+plus `Expr_EvalCtx` 17.9 % and `Trigger_EvalCtx` 11.2 %.
 
 ## Changing code
 
@@ -950,8 +953,9 @@ the tree is worse than nothing.
 
 ## Model renderer portability
 
-`docs/MODEL3D_IMPLEMENTATION.md` records implemented profiles and OPEN hardware
-qualification. Desktop GL remains the reference and defaults to model support.
+`docs/3D_STAGES.md` records the profiles each build supports and their limits;
+device qualification lives in the `port/*/` documents. Desktop GL remains the
+reference and defaults to model support.
 Linux GLES models are opt-in with `MUGEN_GLES=1 MUGEN_MODEL3D=1` (on by default
 through `port\arm64\build.bat`, off for a bare `make`); Android uses
 `port\android\build.bat --model3d` (implies GLES); Vita compiles its restricted

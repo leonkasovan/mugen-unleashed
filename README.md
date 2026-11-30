@@ -7,6 +7,27 @@ comments remain the reference; platform fixes are documented in source.
 **SDL2 is the only supported SDL version.** Root MSVC/CMake support has been
 retired. Android and PS Vita retain their own CMake projects.
 
+## What's new
+
+Everything below is new code added on top of the reconstructed engine over the
+project's 496 commits; engine behaviour and the original's quirks are otherwise
+unchanged.
+
+| Area | Additions |
+|---|---|
+| Platforms | Native SDL2 on Windows (win32 reference, experimental win64), Linux x64 and ARM64, Android and PS Vita, from one Makefile that picks the target from the compiler's triple |
+| Renderers | Desktop OpenGL, GLES 3.0 for Android/ARM64, a basic vitaGL profile, and [ShaderSet](docs/SHADERSET.md) per-sprite shaders |
+| 3D | [3D stages](docs/3D_STAGES.md) and screen/storyboard backgrounds from glTF models, with PBR materials, punctual lights, shadow maps and image-based lighting |
+| Scripting | [ZSS](docs/ZSS_SCRIPTING.md) structured state scripting with functions, maps and Ikemen GO `mugenVersion` semantics; `--no-zss` builds without it |
+| Assets | SFF 3.00 sprite atlases, LZ4 sprite format 13, mixed WAV/Ogg sound banks, and the `sffcli`/`sndcli`/`validate` [asset tools](docs/ASSET_TOOLS.md) |
+| Sound | SDL2_mixer as the only BGM decoder (no plugin DLLs) and an optional bounded lazy sound cache (`Snd.LazyDecode`) |
+| Video | WebM background and storyboard playback, built from a pinned FFmpeg source fetched on demand |
+| Netplay | Experimental 1v1 GGPO [rollback](docs/ROLLBACK.md) (`make MUGEN_ROLLBACK=1`) |
+| Input | Pads bound through SDL game-controller semantics on every SDL2 target, with mapping fix-ups for pads SDL's database names incompletely; an on-screen virtual controller on Android |
+| Config | `mugen.cfg` and a per-target overlay embedded in the binary, written only when the tree lacks them and merged per key at start-up |
+| Diagnostics | Heap and Lua allocation profilers, a CPU sampling profiler, a per-frame trace, GLES driver capability reporting and a sprite-batch planner |
+| Build | `build.ps1` for PowerShell and `build.bat` for cmd.exe alongside `build.sh`; models, ShaderSet, WebM and ZSS on by default, with `--no-*` switches and `--lite` |
+
 ## Build
 
 See the [build guide](docs/BUILDING.md) for prerequisites, platform options,
@@ -25,12 +46,15 @@ netplay. See [rollback setup and testing](docs/ROLLBACK.md).
 
 ## Game data and settings
 
-The engine requires a compatible game tree in `install/`; existing assets and
-`mugen.cfg` settings are retained. `data/mugen.cfg` and the platform overlay are
-embedded in the binary and written only when the tree lacks them, so no config
-has to be copied in by hand. `tools/fetch_game_data.sh` can populate an empty
-installation. Keyboard/gamepad binding numbers and resolution settings are
-unchanged by the SDL2-only transition.
+The engine runs from a compatible game tree; this repository keeps one in
+`install/` for `make install` and the tests, and `tools/fetch_game_data.sh`
+populates it when it is missing. Existing assets and `mugen.cfg` settings are
+retained. `data/mugen.cfg` and the platform overlay are embedded in the binary
+and written only when the tree lacks them, so no config has to be copied in by
+hand. Resolution settings and the original `[P<n> Keys]` / `[P<n> Joystick]`
+binding numbers keep their meaning; SDL2 targets additionally bind pads
+through SDL game-controller semantics in a `[P<n> Gamepad]` group, written with
+the built-in layout when the file has none.
 
 ## Character scripting
 
@@ -41,12 +65,14 @@ unchanged by the SDL2-only transition.
   by default; `--no-zss` builds without it.
 - [ShaderSet](docs/SHADERSET.md): per-sprite shaders for characters and stages.
 
-## Validation and migration record
+## Validation
 
-[SDL2_ONLY_PLAN.md](docs/SDL2_ONLY_PLAN.md) records the implementation order,
-acceptance criteria, validation results and remaining hardware checks. The old
-SDL1-capable build remains retrievable at commit `6753f6b`; active builds and
-tests do not require its libraries or headers.
+The build and verification workflow is in the [build guide](docs/BUILDING.md).
+Device measurements and open hardware checks live beside each port:
+[Android](port/android/PLAN.md), [ARM64](port/arm64/OPTIMIZING_ARM64_PLAN.md)
+and [PS Vita](port/psvita/PLAN.md). The old SDL1-capable build remains
+retrievable at commit `6753f6b`; active builds and tests do not require its
+libraries or headers.
 
 ```sh
 python3 tools/check_sdl2_only.py
@@ -150,9 +176,6 @@ Desktop Makefile builds enable this with `MUGEN_MODEL3D=1` (default when
 GLSL 1.30/OpenGL 3.0 for environment maps. GLES 3.0 and Vita have separate model
 profiles with fewer features; see the [platform support table](docs/3D_STAGES.md#platform-support)
 for build options and limitations.
-
-See `docs/UPSTREAM_MERGE.md` for the exact upstream revision, compatibility
-choices and remaining qualification limits.
 
 ## Asset tools
 
