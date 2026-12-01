@@ -25,7 +25,13 @@ function(mugen_enable_physfs target)
     endif()
 
     if(ANDROID)
-        set(platform_srcs "${physfs_dir}/src/physfs_platform_android.c")
+        # Android defines PHYSFS_PLATFORM_ANDROID *and* PHYSFS_PLATFORM_POSIX: the
+        # JNI driver supplies only the base/pref directories, while file I/O,
+        # mutexes and threads come from the POSIX one. Vita defines neither, so
+        # its single driver carries everything.
+        set(platform_srcs
+            "${physfs_dir}/src/physfs_platform_android.c"
+            "${physfs_dir}/src/physfs_platform_posix.c")
     elseif(VITA)
         set(platform_srcs "${physfs_dir}/src/physfs_platform_vita.c")
     else()
