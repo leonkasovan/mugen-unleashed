@@ -14,6 +14,7 @@
 #define BG_TYPE_H           2       /* any type starting with 'h': loaded and updated, never drawn */
 #define BG_TYPE_ANIM        3       /* "anim" */
 #define BG_TYPE_VIDEO      11      /* mugen-unleashed */
+#define BG_TYPE_SHADER     12      /* mugen-unleashed: full-screen ShaderSet effect, no sprite */
 #define BG_TYPE_DUMMY       10      /* "dummy" */
 
 /* BgCtrl.type */

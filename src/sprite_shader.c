@@ -44,6 +44,7 @@ struct SpriteShaderAsset {
 static SpriteShaderAsset *assets;
 static unsigned last_id;
 static SDL_SpinLock asset_lock;
+static int full_screen_draw;      /* the draw in flight is a full-screen effect */
 
 typedef struct ShaderBinding {
     struct ShaderBinding *next;
@@ -510,6 +511,11 @@ const SpriteShaderState *SpriteShader_Pass(const void *object, unsigned pass)
 void SpriteShader_ReadStage(const void *object, Bg *bg, Ini *ini, const char *prefix, int baseline)
 {
     const char *name = Field(ini, prefix, "name");
+
+    /* mugen-unleashed: a "type = shader" background element reads unprefixed
+     * fields, but may still spell its alias "shader.name" the long way. */
+    if (name == NULL && prefix[0] == '\0')
+        name = Ini_GetValue(ini, "shader.name");
     if ((!name && baseline) || !AllowShaderSet(!baseline || (name && *name)))
         return;
     SpriteShaderState state = {0};
@@ -610,18 +616,33 @@ void SpriteShader_StageTick(const void *object, int enabled)
 
 void SpriteShader_Draw(SpriteSet *set, int index, const DrawParams *dp, const SpriteShaderState *effect)
 {
-    if (!shaders_enabled || (!effect && !g_spriteShaderDraw)) {
-        Sprite_Draw(set, index, dp);
-        return;
-    }
+    /*
+     * mugen-unleashed: nonzero while the draw in flight is a full-screen
+     * effect. Such an element is nothing but its effect -- its sprite is a
+     * white carrier stretched over the target -- so every "draw the stock
+     * sprite instead" fallback below has to become "draw nothing": the stock
+     * program would cover the fight with a solid white rectangle.
+     */
+    int full_screen = full_screen_draw;
     const SpriteShaderState *saved = g_spriteShaderDraw;
     const SpriteShaderAsset *saved_asset = draw_asset;
     SpriteShaderAsset *asset = NULL;
+
+    if (!shaders_enabled || (!effect && !g_spriteShaderDraw)) {
+        if (!full_screen) {
+            Sprite_Draw(set, index, dp);
+        }
+        return;
+    }
     if (effect) {
         SDL_AtomicLock(&asset_lock);
         for (asset = assets; asset && asset->id != effect->asset; asset = asset->next) {}
         if (asset) ++asset->refs;
         SDL_AtomicUnlock(&asset_lock);
+    }
+    if (asset == NULL && full_screen) {
+        /* Unknown, disabled or freed alias: there is nothing to draw. */
+        return;
     }
     g_spriteShaderDraw = asset ? effect : NULL;
     draw_asset = asset;
@@ -633,6 +654,20 @@ void SpriteShader_Draw(SpriteSet *set, int index, const DrawParams *dp, const Sp
         if (--asset->refs == 0) FreeAsset(asset);
         SDL_AtomicUnlock(&asset_lock);
     }
+}
+
+void SpriteShader_DrawFullScreen(SpriteSet *set, int index, const DrawParams *dp, const SpriteShaderState *effect)
+{
+    int saved = full_screen_draw;
+
+    full_screen_draw = 1;
+    SpriteShader_Draw(set, index, dp, effect);
+    full_screen_draw = saved;
+}
+
+int SpriteShader_FullScreen(void)
+{
+    return full_screen_draw;
 }
 
 /* Replace the stock fragment's entry point and color/coordinate input with
@@ -656,6 +691,97 @@ static char *Replace(const char *src, const char *from, const char *to)
         src = hit + fromlen;
     }
     strcpy(out, src);
+    return result;
+}
+
+static int IdentChar(char c)
+{
+    return isalnum((unsigned char)c) || c == '_';
+}
+
+/* Skips whitespace and comments. Returns the next significant character, or a
+ * pointer to the end of the text for an unterminated comment. */
+static const char *SkipNoise(const char *p)
+{
+    for (;;) {
+        while (isspace((unsigned char)*p)) ++p;
+        if (p[0] == '/' && p[1] == '/') {
+            const char *end = strchr(p, '\n');
+            if (end == NULL) return p + strlen(p);
+            p = end;
+            continue;
+        }
+        if (p[0] == '/' && p[1] == '*') {
+            const char *end = strstr(p + 2, "*/");
+            if (end == NULL) return p + strlen(p);
+            p = end + 2;
+            continue;
+        }
+        return p;
+    }
+}
+
+/*
+ * Renames the effect's fragment entry point to mugenEffectMain, so the wrapper
+ * main() SpriteShader_Fragment appends can scale its output.
+ *
+ * This scans tokens instead of looking for the literal "void main(": GLSL
+ * allows "void main(void)", "void main ()", a comment between the name and the
+ * parameter list, and a line break between any of them, and a comment can also
+ * contain the text. Only the definition is renamed -- a "void main();"
+ * prototype first in the file is skipped, because renaming that one would leave
+ * the definition behind as a second main(). Returns a new string, or NULL when
+ * there is no definition to rename; the caller then leaves the source alone and
+ * lets the compiler report the missing entry point.
+ */
+static char *RenameEntryPoint(const char *src)
+{
+    const char *entry = NULL;
+    const char *previous = NULL;      /* start of the previous identifier */
+    size_t previous_len = 0;
+    const char *p = src;
+
+    while ((p = SkipNoise(p)) != NULL && *p != '\0') {
+        if (IdentChar(*p) && !isdigit((unsigned char)*p)) {
+            const char *token = p;
+            const char *after;
+            const char *close;
+
+            while (IdentChar(*p)) ++p;
+            if ((size_t)(p - token) == 4 && strncmp(token, "main", 4) == 0 &&
+                previous_len == 4 && strncmp(previous, "void", 4) == 0) {
+                after = SkipNoise(p);
+                close = after != NULL && *after == '(' ? strchr(after, ')') : NULL;
+                if (close != NULL) {
+                    after = SkipNoise(close + 1);
+                    /* A prototype is not the definition: keep looking. */
+                    if (after != NULL && *after != ';') {
+                        entry = token;
+                        break;
+                    }
+                }
+            }
+            previous = token;
+            previous_len = (size_t)(p - token);
+            continue;
+        }
+        if (*p == ';' || *p == '{' || *p == '}') {
+            /* A declaration boundary: the token before it cannot be a return
+             * type of what follows. */
+            previous_len = 0;
+        }
+        ++p;
+    }
+    if (entry == NULL)
+        return NULL;
+    const char *rename = "mugenEffectMain";
+    size_t prefix = (size_t)(entry - src);
+    char *result = malloc(strlen(src) - 4 + strlen(rename) + 1);
+    if (result != NULL) {
+        memcpy(result, src, prefix);
+        strcpy(result + prefix, rename);
+        strcpy(result + prefix + strlen(rename), entry + 4);
+    }
     return result;
 }
 
@@ -737,9 +863,30 @@ char *SpriteShader_Fragment(const char *base, const SpriteShaderAsset *asset, co
         if (!sample)
             return NULL;
     }
+    /* Default precision for the effect body.
+     *
+     * The GLES stock fragment declares `precision mediump float;` and the
+     * effect is appended to it, so a pack's noise would run at fp16 -- where a
+     * lattice coordinate of a few hundred keeps only a few fractional bits and
+     * the result quantizes into visible blocks. Raise the default for the
+     * effect only, and only where the fragment stage actually exposes highp:
+     * GLSL ES 1.00 makes that optional, so the macro test is required. ES 3.0
+     * always defines it. mugenStockColor() stays at the stock precision,
+     * because the palette index maths is calibrated for it.
+     *
+     * Desktop GLSL has no precision statements (they arrive in 1.30) and is
+     * already fp32. VitaGL must not be given one either: its translator's
+     * "precision" scrubber (glsl_utils.c, "Nukeing precision directives") does
+     * not terminate on a real statement, and the Vita compiler runs full
+     * precision unless the engine calls vglUseLowPrecision(). */
+    const char *precision = strcmp(coord, "v_texcoord") == 0
+        ? "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#endif\n"
+        : "";
     const char *helper =
+        "%s"
         "\n#define FragColor gl_FragColor\n#define COMPAT_TEXTURE texture2D\n"
         "uniform float param[16];\nuniform float iTime, sTime, aspectRatio;\nuniform vec2 iResolution;\n"
+        "uniform float mugenAlphaMul;\n"
         "uniform sampler2D tex1, tex2;\n"
         "vec4 ikemenSampleTex1(vec2 uv) { return texture2D(tex1, clamp(uv, 0.0, 1.0)); }\n"
         "vec4 ikemenSampleTex2(vec2 uv) { return texture2D(tex2, clamp(uv, 0.0, 1.0)); }\n"
@@ -759,7 +906,7 @@ char *SpriteShader_Fragment(const char *base, const SpriteShaderAsset *asset, co
         "  return mugenSourceColor;\n"
         "}\n";
     char helpers[1536];
-    snprintf(helpers, sizeof(helpers), helper, coord);
+    snprintf(helpers, sizeof(helpers), helper, precision, coord);
     char *effect;
     if (strcmp(coord, "vTexCoord") == 0) {
         char *access = VitaParameterAccess(asset->source);
@@ -773,13 +920,46 @@ char *SpriteShader_Fragment(const char *base, const SpriteShaderAsset *asset, co
     }
     char *combined = NULL;
     if (effect) {
-        size_t size = strlen(sample) + strlen(effect) + 2;
+        /*
+         * mugen-unleashed: the effect's output alpha carries the draw's source
+         * alpha, exactly as the stock fragment does in texcol() ("color.a *=
+         * src_alphamul", or the whole colour when premultiplied). A procedural
+         * effect never reaches that code -- it writes its own colour -- so
+         * "alpha = 64,64" on a full-screen element would otherwise contribute
+         * at full strength. The effect's entry point is renamed and wrapped so
+         * the scaling happens whatever it writes.
+         *
+         * mugenAlphaMul is 1 for a sprite draw, whose effect already gets the
+         * alpha through ikemenSpriteColor(), and the draw's source alpha for a
+         * full-screen one (SpriteShader_FullScreen).
+         */
+        const char *wrapper =
+            "\nvoid main() {\n"
+            "  mugenEffectMain();\n"
+            "#if defined(PREMUL)\n"
+            "  FragColor *= mugenAlphaMul;\n"
+            "#else\n"
+            "  FragColor.a *= mugenAlphaMul;\n"
+            "#endif\n"
+            "}\n";
+        char *body = RenameEntryPoint(effect);
+        size_t size;
+
+        if (body == NULL) {
+            /* No declaration to wrap: leave the missing main() to the
+             * compiler, which reports it against this file. */
+            body = effect;
+            wrapper = "";
+        } else {
+            free(effect);
+        }
+        size = strlen(sample) + strlen(body) + strlen(wrapper) + 2;
         combined = malloc(size);
         if (combined)
-            snprintf(combined, size, "%s\n%s", sample, effect);
+            snprintf(combined, size, "%s\n%s%s", sample, body, wrapper);
+        free(body);
     }
     free(sample);
-    free(effect);
     return combined;
 }
 
@@ -896,5 +1076,18 @@ void SpriteShader_ReadStage(const void *object, Bg *bg, Ini *ini, const char *pr
 void SpriteShader_Draw(SpriteSet *set, int index, const DrawParams *dp, const SpriteShaderState *effect)
 {
     Sprite_Draw(set, index, dp);
+}
+
+/* A full-screen element has no sprite of its own -- its carrier is a white
+ * rectangle -- so a build without the feature draws nothing for it. The load
+ * already reported that custom effects are disabled. */
+void SpriteShader_DrawFullScreen(SpriteSet *set, int index, const DrawParams *dp, const SpriteShaderState *effect)
+{
+    AllowShaderSet(1);
+}
+
+int SpriteShader_FullScreen(void)
+{
+    return 0;
 }
 #endif /* MUGEN_SHADERSET */

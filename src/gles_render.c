@@ -1099,7 +1099,7 @@ typedef struct GlesEffectProgram {
     unsigned id;
     int indexed;
     GlesProgram program;
-    GLint params, time, elapsed, resolution, aspect, textures[2], grab;
+    GLint params, time, elapsed, resolution, aspect, textures[2], grab, alpha;
 } GlesEffectProgram;
 
 static GlesEffectProgram effect_programs[GLES_EFFECT_PROGRAM_SLOTS];
@@ -1179,13 +1179,14 @@ static const GlesEffectProgram *Gles_SelectEffect(int indexed)
     entry->elapsed = glGetUniformLocation(program, "sTime");
     entry->resolution = glGetUniformLocation(program, "iResolution");
     entry->aspect = glGetUniformLocation(program, "aspectRatio");
+    entry->alpha = glGetUniformLocation(program, "mugenAlphaMul");
     Log_Printf("ShaderSet: GLES effect ready for %s\n", SpriteShader_AssetPath(asset));
     return entry;
 }
 
 /* Sends the effect's own uniforms. Every location is -1 when the shader does
  * not use it, and glUniform* on -1 is a GL error rather than a no-op. */
-static void Gles_EffectUniforms(const GlesEffectProgram *effect)
+static void Gles_EffectUniforms(const GlesEffectProgram *effect, const DrawParams *dp)
 {
     const SpriteShaderState *state = g_spriteShaderDraw;
 
@@ -1207,6 +1208,16 @@ static void Gles_EffectUniforms(const GlesEffectProgram *effect)
     }
     if (effect->aspect >= 0) {
         glUniform1f(effect->aspect, SpriteShader_Aspect());
+    }
+    /*
+     * Port fix: a full-screen element's effect writes its own colour, so it
+     * never reaches the stock body's "color.a *= src_alphamul" and
+     * "alpha = 64,64" would contribute at full strength. SpriteShader_Fragment
+     * scales the effect's output by this instead; a sprite draw leaves it at 1
+     * because its effect already gets the alpha through ikemenSpriteColor().
+     */
+    if (effect->alpha >= 0) {
+        glUniform1f(effect->alpha, SpriteShader_FullScreen() ? dp->alpha_src : 1.0f);
     }
 }
 
@@ -2403,6 +2414,18 @@ void Gl_DrawSprite(int sprite, const DrawParams *dp, SpriteSet *set)
      * special-quad path above.
      */
     effect = g_spriteShaderDraw != NULL ? Gles_SelectEffect(paletted) : NULL;
+    if (effect == NULL && SpriteShader_FullScreen()) {
+        /*
+         * Port fix: a full-screen effect element is submitted as a white
+         * carrier sprite stretched over the render target. Its effect has no
+         * sprite to fall back to, and the stock program would paint that
+         * carrier as a solid white rectangle over the fight -- so a failed
+         * compile, a disabled ShaderSet or an unknown alias draws nothing here.
+         * Nothing has been uploaded or bound yet, so the draw is simply
+         * skipped.
+         */
+        return;
+    }
     if (effect != NULL) {
         GlesBatch_Flush();
     }
@@ -2630,7 +2653,7 @@ void Gl_DrawSprite(int sprite, const DrawParams *dp, SpriteSet *set)
         glActiveTexture(GL_TEXTURE0);
     }
 
-    if (effect) Gles_EffectUniforms(effect);
+    if (effect) Gles_EffectUniforms(effect, dp);
     GlesDraw_Quad(&g_glesBuffer, prog, mvp.m, positions, texcoords, paletted, dp->masked, (float)fx->add[0] / 255.0f,
                   (float)fx->add[1] / 255.0f, (float)fx->add[2] / 255.0f, (float)fx->mul[0] * (1.0f / 256.0f),
                   (float)fx->mul[1] * (1.0f / 256.0f), (float)fx->mul[2] * (1.0f / 256.0f), fx->invertall,

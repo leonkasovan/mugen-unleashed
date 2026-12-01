@@ -5,9 +5,9 @@
  * A background is read from the groups of a parsed text file named after it
  * (Bg_Load(name)): "[<name>def]" (sprite file, clear colour, the file's
  * animations), one "[<name> ...]" group per element (normal, parallax, anim
- * or dummy, with tiling, windows, velocity, sine waves...) and the
- * "[<name>CtrlDef ...]" / "[<name>Ctrl ...]" controllers that change the
- * elements over time (BgCtrl_*).
+ * or dummy, with tiling, windows, velocity, sine waves..., plus the port's
+ * shader and video elements) and the "[<name>CtrlDef ...]" / "[<name>Ctrl
+ * ...]" controllers that change the elements over time (BgCtrl_*).
  *
  * Every tick the owner calls Bg_Tick (controllers, animations, velocities),
  * then Bg_SetCamera / Bg_SetScale (screen position, zoom and window of every
@@ -91,6 +91,7 @@ Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Ani
 #ifdef MUGEN_VIDEO_BG
     int has_video = 0;
 #endif
+    int has_shader = 0;     /* some element is a full-screen effect */
     Bg *bg;
 
     sprintf(key_space, "%s ", name);
@@ -115,15 +116,32 @@ Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Ani
         }
 #endif
     }
-#ifdef MUGEN_VIDEO_BG
+    /*
+     * mugen-unleashed: pre-scan of the elements for what the background needs
+     * besides a sprite file. A "type = shader" element (BG_TYPE_SHADER) is
+     * drawn full screen from its effect, so it needs neither "spriteno" nor a
+     * sprite file; a video element decodes straight to the target. Either one
+     * lets the background omit the SFF altogether, which is the only relaxation
+     * of the original's "sff file must be specified" rule -- a stage of nothing
+     * but dummy elements is still rejected, exactly as it was before.
+     */
     ini->group = -1;
     for (header = Ini_NextGroup(ini); header != NULL; header = Ini_NextGroup(ini)) {
-        if (Bg_IsGroup(header, name, name_len) && VideoBgLayer_IsType(Ini_GetValue(ini, "type"))) {
-            has_video = 1;
-            break;
+        if (!Bg_IsGroup(header, name, name_len)) {
+            continue;
         }
-    }
+        s = Ini_GetValue(ini, "type");
+        if (s != NULL && _stricmp(s, "shader") == 0) {
+            has_shader = 1;
+            continue;
+        }
+#ifdef MUGEN_VIDEO_BG
+        if (VideoBgLayer_IsType(s)) {
+            has_video = 1;
+            continue;
+        }
 #endif
+    }
     bg = Bg_Create(count > 0 ? count : 1);
     if (bg == NULL) {
         return NULL;
@@ -152,7 +170,7 @@ Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Ani
         }
         bg->owns_sprites = 1;
     } else {
-        if (sprites == NULL
+        if (sprites == NULL && !has_shader
 #ifdef MUGEN_VIDEO_BG
             && !has_video
 #endif
@@ -248,6 +266,13 @@ Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Ani
         case 'p':
             type = BG_TYPE_PARALLAX;
             break;
+        case 's':
+            /* mugen-unleashed: "shader" - a full-screen ShaderSet effect, no sprite */
+            if (_stricmp(s, "shader") == 0) {
+                type = BG_TYPE_SHADER;
+                break;
+            }
+            /* fall through */
 #ifdef MUGEN_VIDEO_BG
         case 'v':
             if (VideoBgLayer_IsType(s)) {
@@ -327,13 +352,13 @@ Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Ani
         if (type == BG_TYPE_VIDEO) {
             group_no = -1;
             action = -1;
-        } else if (!bg->sprites && type != BG_TYPE_DUMMY) {
+        } else if (!bg->sprites && type != BG_TYPE_DUMMY && type != BG_TYPE_SHADER) {
             MatchLog_Printf(3, "Missing sprite file for %s\n", header);
             Bg_Free(bg);
             return NULL;
         }
 #endif
-        if (type == BG_TYPE_DUMMY) {
+        if (type == BG_TYPE_DUMMY || type == BG_TYPE_SHADER) {
             group_no = -1;
             action = -1;
         } else if (type == BG_TYPE_ANIM) {
@@ -360,7 +385,23 @@ Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Ani
         }
 
         e = KeyedArray_Get(bg->elems, 0, i);
-        SpriteShader_ReadStage(e, bg, ini, "shader.", 1);
+        if (type == BG_TYPE_SHADER) {
+            /*
+             * mugen-unleashed: a shader element is nothing but its effect, so
+             * it names the shader with a bare "name" and takes unprefixed
+             * parameters -- there is no sprite for the "shader." prefix to
+             * tell them apart from. No name at all leaves nothing to draw,
+             * which is a load error like a missing "spriteno".
+             */
+            if (Ini_GetValue(ini, "name") == NULL && Ini_GetValue(ini, "shader.name") == NULL) {
+                MatchLog_Printf(3, "Missing name for shader element in %s\n", header);
+                Bg_Free(bg);
+                return NULL;
+            }
+            SpriteShader_ReadStage(e, bg, ini, "", 1);
+        } else {
+            SpriteShader_ReadStage(e, bg, ini, "shader.", 1);
+        }
         e->layer = layer;
 #ifdef MUGEN_VIDEO_BG
         if (type == BG_TYPE_VIDEO) {
@@ -731,7 +772,8 @@ void Bg_ShiftWindows(Bg *bg, int dx)
 
 /*
  * 0x00472250: adds an element showing sprite (group, number) of the
- * background's sprites (none for BG_TYPE_DUMMY) at slot key (0, index).
+ * background's sprites (none for BG_TYPE_DUMMY and the port's BG_TYPE_SHADER)
+ * at slot key (0, index).
  * Returns the slot or -1 (animations, missing sprite).
  */
 int BgElem_AddSprite(int type, Bg *bg, int index, float start_x, float start_y, float delta_x, float delta_y,
@@ -754,7 +796,7 @@ int BgElem_AddSprite(int type, Bg *bg, int index, float start_x, float start_y, 
     e.alpha_dst = alpha_dst;
     e.scale_x = 1.0f;
     e.mask = mask;
-    if (type != BG_TYPE_DUMMY && type != BG_TYPE_VIDEO) {
+    if (type != BG_TYPE_DUMMY && type != BG_TYPE_VIDEO && type != BG_TYPE_SHADER) {
         Sprite *spr;
         e.sprite = KeyedArray_Find(bg->sprites->sprites, group, number);
         if (e.sprite == -1) {
@@ -1208,9 +1250,49 @@ int BgElem_InitParallax(int tile, BgElem *e, Bg *bg, float width_top, float widt
 }
 
 /*
+ * mugen-unleashed: the 1x1 white sprite a "type = shader" element is drawn
+ * through. The sprite drawers take a set and an index rather than a rectangle,
+ * so a full-screen effect is submitted as this sprite stretched over the render
+ * target; the effect replaces the stock fragment body and never samples it, so
+ * every shader element shares it and it is uploaded once.
+ */
+static SpriteSet *Bg_ShaderCarrier(void)
+{
+    static unsigned char white[4] = { 0xFF, 0xFF, 0xFF, 0xFF };
+    static SpriteSet *set;
+    Sprite sprite;
+
+    if (set != NULL) {
+        return set;
+    }
+    set = SpriteSet_Create(1, 0);
+    if (set == NULL) {
+        g_outOfMemory = 1;
+        return NULL;
+    }
+    memset(&sprite, 0, sizeof(sprite));
+    sprite.w = 1;
+    sprite.h = 1;
+    sprite.bpp = 32;
+    sprite.format = SPRITE_FORMAT_RAW;
+    sprite.pixels_size = 4;
+    sprite.pixels = white;
+    sprite.pal_index = -1;
+    sprite.scale_y = 1.0f;
+    sprite.scale_x = 1.0f;
+    if (!SpriteSet_AddSprite(set, &sprite, 0, 0)) {
+        SpriteSet_Free(set);
+        set = NULL;
+    }
+    return set;
+}
+
+/*
  * 0x00473220: draws one element at its Bg_SetCamera place, scaled by its
  * Bg_SetScale scale, inside its window (the clip rectangle is restored
- * afterwards). BG_TYPE_H and dummy elements draw nothing.
+ * afterwards). BG_TYPE_H and dummy elements draw nothing. A port shader
+ * element covers the whole render target instead of a placement (see the
+ * BG_TYPE_SHADER case below).
  */
 void BgElem_Draw(BgElem *e, Bg *bg)
 {
@@ -1262,6 +1344,41 @@ void BgElem_Draw(BgElem *e, Bg *bg)
         VideoBgLayer_Draw(e->video, bg->ticks, x, y);
         break;
 #endif
+    case BG_TYPE_SHADER: {
+        /*
+         * mugen-unleashed: a full-screen ShaderSet effect. The element is its
+         * own rectangle -- the render target itself, whatever the camera does
+         * -- because the effect places its content from gl_FragCoord or
+         * iResolution. "trans" still applies (dp was built from it above), so
+         * an additive or alpha background effect blends like any other
+         * element, and the effect's output alpha carries "alpha". The software
+         * renderer has no effect path at all and no sprite to fall back to, so
+         * it draws nothing rather than a white rectangle -- and
+         * SpriteShader_DrawFullScreen skips the draw for a renderer that could
+         * not compile the effect, for the same reason.
+         */
+        const SpriteShaderState *effect = SpriteShader_Get(e);
+        SpriteSet *carrier;
+
+        if (g_renderMode != RENDER_MODE_GL) {
+            static int warned;
+
+            if (!warned) {
+                warned = 1;
+                Log_Printf("ShaderSet: a shader background element needs the OpenGL renderer; it draws nothing in System mode\n");
+            }
+            break;
+        }
+        if (effect == NULL || (carrier = Bg_ShaderCarrier()) == NULL) {
+            break;
+        }
+        dp.x = 0.0f;
+        dp.y = 0.0f;
+        dp.scale_x = (float)g_targetWidth;
+        dp.scale_y = (float)g_targetHeight;
+        SpriteShader_DrawFullScreen(carrier, 0, &dp, effect);
+        break;
+    }
     case BG_TYPE_NORMAL:
         if (e->tile_x == 0 && e->tile_y == 0) {
             SpriteShader_Draw(bg->sprites, e->sprite, &dp, SpriteShader_Get(e));

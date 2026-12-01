@@ -99,7 +99,7 @@ typedef struct GlrEffectProgram {
     unsigned variant;
     int indexed;            /* the sprite family the program was built for */
     GlProgram program;
-    int params[16], time, elapsed, resolution, aspect, textures[2], grab;
+    int params[16], time, elapsed, resolution, aspect, textures[2], grab, alpha;
 } GlrEffectProgram;
 static GlrEffectProgram effect_programs[32];
 static unsigned effect_cursor;
@@ -179,11 +179,12 @@ static const GlrEffectProgram *Glr_SelectEffect(int variant, int indexed, const 
     entry->elapsed = g_glewGetUniformLocation(program, "sTime");
     entry->resolution = g_glewGetUniformLocation(program, "iResolution");
     entry->aspect = g_glewGetUniformLocation(program, "aspectRatio");
+    entry->alpha = g_glewGetUniformLocation(program, "mugenAlphaMul");
     Log_Printf("ShaderSet: GL effect ready for %s\n", SpriteShader_AssetPath(asset));
     return entry;
 }
 
-static void Glr_EffectUniforms(const GlrEffectProgram *effect)
+static void Glr_EffectUniforms(const GlrEffectProgram *effect, const DrawParams *dp)
 {
     const SpriteShaderState *state = g_spriteShaderDraw;
     int i;
@@ -213,6 +214,16 @@ static void Glr_EffectUniforms(const GlrEffectProgram *effect)
     }
     if (effect->aspect >= 0) {
         g_glewUniform1f(effect->aspect, SpriteShader_Aspect());
+    }
+    /*
+     * Port fix: a full-screen element's effect writes its own colour, so it
+     * never reaches the stock body's "color *= src_alphamul" and "alpha = 64,64"
+     * would contribute at full strength. SpriteShader_Fragment scales the
+     * effect's output by this instead; a sprite draw leaves it at 1 because its
+     * effect already gets the alpha through ikemenSpriteColor().
+     */
+    if (effect->alpha >= 0) {
+        g_glewUniform1f(effect->alpha, SpriteShader_FullScreen() ? dp->alpha_src : 1.0f);
     }
 }
 
@@ -1312,9 +1323,20 @@ void Gl_DrawQuadRgba(const PalFx *fx, GlTex *tex, float x0, float y0, float x1, 
 
         effect = Glr_SelectEffect(Glr_Variant(fx, &t, special), 0, asset);
     }
+    if (effect == NULL && SpriteShader_FullScreen()) {
+        /*
+         * Port fix: a full-screen effect element is submitted as a white
+         * carrier sprite stretched over the render target. Its effect has no
+         * sprite to fall back to, and the stock program would paint that
+         * carrier as a solid white rectangle over the fight -- so a failed
+         * compile, a disabled ShaderSet or an unknown alias draws nothing
+         * here. Nothing has been bound yet, so the draw is simply skipped.
+         */
+        return;
+    }
     prog = effect != NULL ? &effect->program : &g_glProgramsRgba[Glr_Variant(fx, &t, special)];
     Glr_UseProgram(prog->program);
-    if (effect != NULL) Glr_EffectUniforms(effect);
+    if (effect != NULL) Glr_EffectUniforms(effect, dp);
     g_glewActiveTexture(GLR_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex->id);
     GlTex_SetParameter(tex, GL_TEXTURE_WRAP_S, special ? GL_REPEAT : GLR_CLAMP_TO_EDGE);
@@ -1372,9 +1394,14 @@ void Gl_DrawQuadIndexed(const PalFx *fx, GlTex *tex, GlTex *pal, float x0, float
 
         effect = Glr_SelectEffect(Glr_Variant(fx, &t, special), 1, asset);
     }
+    if (effect == NULL && SpriteShader_FullScreen()) {
+        /* A full-screen effect has no sprite to fall back to; see
+         * Gl_DrawQuadRgba. */
+        return;
+    }
     prog = effect != NULL ? &effect->program : &g_glProgramsIndexed[Glr_Variant(fx, &t, special)];
     Glr_UseProgram(prog->program);
-    if (effect != NULL) Glr_EffectUniforms(effect);
+    if (effect != NULL) Glr_EffectUniforms(effect, dp);
     g_glewActiveTexture(GLR_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex->id);
     GlTex_SetParameter(tex, GL_TEXTURE_WRAP_S, special ? GL_REPEAT : GL_CLAMP);

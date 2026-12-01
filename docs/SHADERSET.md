@@ -121,11 +121,77 @@ matters:
 | `normal` | Yes | Untiled draws once; a tiled element draws once per tile, not once for the whole surface |
 | `anim` | Yes | Both untiled and tiled |
 | `parallax` | OpenGL renderer only | The software parallax path draws row by row and ignores the effect |
+| `shader` | Yes | The whole screen, from no sprite at all; see below |
 | `video` | No | Decoded straight to the target |
 | `dummy`, `h*` | No | Never drawn |
 
 An element that is hidden does not draw at all, so a `visible = 0` or
 `enable = 0` `[BGCtrl ...]` also hides its shader.
+
+### Full-screen shader elements
+
+`type = shader` is an element that is nothing but its effect: it is drawn
+across the whole render target and needs no sprite, so `spriteno`,
+`actionno` and even the stage's `[BGdef] spr` are optional for it. A stage
+whose elements are all shaders needs no sprite file.
+
+```ini
+[Shaders]
+fullbg = shaders/fullbg.frag
+
+[BGdef]
+
+[BG Sky]
+type  = shader
+name  = fullbg
+layerno = 0
+```
+
+The stage still needs its `[BGdef]` group, even empty: `Bg_Load` requires it, and
+it is where `spr` and `bgclearcolor` would go. Only the `spr` key is optional
+here -- with no sprite element in the background there is nothing to load from
+an SFF.
+
+| Field | Behavior |
+| --- | --- |
+| `name` | Shader alias from this stage's `[Shaders]`. Required: an element with no name fails the load (`Missing name for shader element`) instead of drawing nothing. `shader.name` is accepted too. |
+| `param0` .. `param15` | Float **literals**, exposed as `param[0]` .. `param[15]`. They are unprefixed here, because there is no sprite for the `shader.` prefix to distinguish them from -- `shader.paramN` is **not** read for this element type. |
+| `tex1.spr`, `tex2.spr`, `tex1.anim`, `tex2.anim` | Optional, from the stage's own SFF, unprefixed like the parameters. |
+| `layerno`, `trans`, `alpha` | Applied normally, so an additive or alpha background effect blends like any other element. `alpha` scales the effect's own output, whether or not it samples the sprite (see "Full-screen alpha" below). |
+| `start`, `delta`, `scalestart`, `tile` | Ignored: the quad is the render target, not a placement. |
+
+The effect places its own content, so leave it to `gl_FragCoord` or
+`iResolution` rather than to sprite UVs (`ikemenSpriteUV()` still exists but
+its quad is the whole screen). `[BGCtrl ...]` with `type = ShaderSet`
+overrides it exactly as it overrides any other element's `shader.name`.
+
+Under the hood the effect is submitted as a shared 1x1 white carrier sprite
+stretched over the target (`Bg_ShaderCarrier` in `src/bg.c`); the embedded
+fragment body replaces the stock one and never samples it, so no texture is
+uploaded per element. System mode draws nothing for a shader element and says
+so once in `mugen.log`, because the software renderer has no effect path --
+unlike a sprite element there is no original sprite to fall back to.
+
+For the same reason an effect that cannot be used draws **nothing** rather than
+the stock sprite: a failed compile or link, `[Video] ShaderSet = 0`, a build
+made with `--no-shaderset`, and an alias the stage does not declare all skip
+the draw. The white carrier under the stock program would cover the whole fight.
+Ordinary sprite elements keep their stock fallback.
+
+#### Full-screen alpha
+
+`alpha` on a `type = shader` element scales whatever the effect writes, not just
+the colour of a sampled sprite: the generated fragment calls the effect's
+`main()` and then multiplies its output, by `alpha_src` premultiplied (desktop
+GL and VitaGL) or into the alpha channel (GLES). So
+
+```glsl
+void main() { FragColor = vec4(1.0, 0.0, 0.0, 1.0); }
+```
+
+with `trans = addalpha` and `alpha = 64,64` contributes a quarter-strength red,
+not full-strength red. A sprite effect is unaffected: its colour already carries
+the alpha through `ikemenSpriteColor()`, so the multiplier is 1 there.
 
 A parallax element is the one case the draw path decides: an OpenGL renderer
 draws it as a sheared quad through `SpriteShader_Draw` and takes the effect,
@@ -204,10 +270,12 @@ Details that decide how a stage behaves:
 
 Use the portable include and the syntax accepted by GLSL 1.20 and GLSL ES
 1.00. A missing file or shader compilation/link error falls back to the stock
-sprite shader. Check `mugen.log` for `ShaderSet:` diagnostics. A first draw can
-compile a new shader variant. Failed variants stay on the stock shader until
-that cache entry is evicted or the renderer resets. Framebuffer sampling also
-copies the render target for each draw that uses it.
+sprite shader, except for a `type = shader` element, which has no sprite to fall
+back to and draws nothing (see "Full-screen shader elements"). Check
+`mugen.log` for `ShaderSet:` diagnostics. A first draw can compile a new shader
+variant. Failed variants stay on the fallback until that cache entry is evicted
+or the renderer resets. Framebuffer sampling also copies the render target for
+each draw that uses it.
 
 ## Handheld verification
 
@@ -277,7 +345,8 @@ matching change in the others.
 | Rule adopted / effect ticked | `SpriteShader_StageTick`, from `Bg_Tick` |
 | Baseline restored | `SpriteShader_StageReset`, from both `Bg_Reset` and the override ending |
 | Binding freed | `SpriteShader_Clear`, from `Bg_Free` |
-| Draw | the `SpriteShader_Draw(..., SpriteShader_Get(e))` calls in `BgElem_Draw*` |
+| Draw | the `SpriteShader_Draw(...)` calls in `BgElem_Draw*`, and
+`SpriteShader_DrawFullScreen` for a `type = shader` element |
 
 The per-object binding is a hash table keyed by the object address, so the
 element and controller pointers are stable for as long as the background is

@@ -66,6 +66,14 @@ const SpriteShaderState *SpriteShader_Get(const void *object);
 void SpriteShader_Clear(const void *object);
 void SpriteShader_Tick(const void *object);
 void SpriteShader_Draw(SpriteSet *set, int index, const DrawParams *dp, const SpriteShaderState *effect);
+/* A full-screen effect draw (a "type = shader" background element). It is
+ * submitted as a white carrier sprite, so it has no sprite of its own to fall
+ * back to: with no usable effect it draws nothing, and the renderers ask
+ * SpriteShader_FullScreen to skip their stock program instead of painting the
+ * carrier over the target. The effect's output alpha is also scaled by the
+ * draw's source alpha for these draws (see SpriteShader_Fragment). */
+void SpriteShader_DrawFullScreen(SpriteSet *set, int index, const DrawParams *dp, const SpriteShaderState *effect);
+int SpriteShader_FullScreen(void);
 char *SpriteShader_Fragment(const char *base, const SpriteShaderAsset *asset, const char *coord);
 typedef struct ExplodShaderParams {
     ExplodParams base;
