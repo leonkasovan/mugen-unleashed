@@ -419,9 +419,11 @@ static void CheckPacked(void)
             Check(loose->type == STREAM_FILE, "CRLF loose stream is a file stream");
             Check(packed->type == STREAM_PACKED, "CRLF packed stream is a packed stream");
             Check(SameLines(loose, packed, "crlf"), "CRLF text reads identically");
-            /* feof() is only required to be nonzero, so compare the answers as
-             * truth values, the way callers use them. */
-            Check((Stream_Eof(loose) != 0) == (Stream_Eof(packed) != 0), "CRLF streams end together");
+            /* SameLines has already read past the end on both, which is what
+             * sets the flag in either kind: stdio sets feof on the empty read,
+             * the packed stream sets it on the short one. */
+            Check(Stream_Eof(loose) != 0 && Stream_Eof(packed) != 0,
+                  "both streams report EOF after the last line");
         }
         if (loose != NULL) Stream_Close(loose);
         if (packed != NULL) Stream_Close(packed);
