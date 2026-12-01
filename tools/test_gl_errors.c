@@ -113,6 +113,12 @@ char *SpriteShader_Fragment(const char *base, const SpriteShaderAsset *asset, co
 float SpriteShader_Aspect(void) { return 1.0f; }
 void SpriteShader_BindResources(const int textures[2], int grab) {}
 void SpriteShader_FreeTextures(void) {}
+/*
+ * A full-screen ShaderSet element draws a carrier rectangle with the effect in
+ * place of the stock program. That path belongs to src/sprite_shader.c, which
+ * this harness does not compile (it pulls in the INI/stream loaders), so the
+ * renderers see "not a full-screen draw" and take their ordinary path. */
+int SpriteShader_FullScreen(void) { return 0; }
 
 /* This mock covers runtime packing and GL failure boundaries. Native archive
  * loading and page textures are exercised by the SFF3 integration probe. */
