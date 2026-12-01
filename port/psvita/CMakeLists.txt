@@ -423,6 +423,9 @@ endif()
 
 # Declared before the glob below so MUGEN_ZSS=OFF can drop the sources.
 option(MUGEN_ZSS "ZSS scripting (structured Ikemen states)" ON)
+# Read-only ZIP asset packs (docs/FILE_IO_PLAN.md). Off by default, and not
+# verified on hardware; see docs/BUILDING.md.
+option(MUGEN_PHYSFS "Read-only ZIP asset packs (PhysicsFS)" OFF)
 
 # The engine, one file per module of the original (see docs/ANALYSIS.md), plus
 # the POSIX compat layer and the Sound_QueryMixerSpec shim. Globbed rather than
@@ -540,6 +543,11 @@ include("${MUGEN_ROOT}/port/cmake/Model3D.cmake")
 mugen_enable_sprite_shaders(mugen "${MUGEN_ROOT}" vita desktop)
 
 option(MUGEN_MODEL3D "Opt-in basic VitaGL glTF profile (no skinning, lighting or optional effects)" OFF)
+if(MUGEN_PHYSFS)
+  include("${MUGEN_ROOT}/port/cmake/PhysFS.cmake")
+  mugen_enable_physfs(mugen)
+endif()
+
 if(MUGEN_MODEL3D)
   mugen_enable_model3d(mugen "${MUGEN_ROOT}")
   message(STATUS "Vita model3d BASIC profile enabled; device qualification required")

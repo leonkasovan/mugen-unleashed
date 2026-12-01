@@ -50,6 +50,8 @@
 #   make MUGEN_GLES=0                     force the desktop-GL renderer on a
 #                                         Linux GLES target (see below)
 #   make MUGEN_ZSS=0                      build the engine without ZSS scripting
+#   make MUGEN_PHYSFS=1                   add read-only ZIP asset packs ("-pack
+#                                         <zip>"; docs/FILE_IO_PLAN.md)
 #   make CROSS_COMPILE=aarch64-none-linux-gnu- XSYSROOT=build/sysroots/arm64-sysroot
 #                                         cross-compile the Linux target with a
 #                                         foreign toolchain + dependency tree;
@@ -765,6 +767,51 @@ else
 endif
 CONFIG_ID += zss=$(MUGEN_ZSS)
 
+# --- PhysicsFS asset packs (optional; docs/FILE_IO_PLAN.md) -------------------
+#
+# MUGEN_PHYSFS=1 adds the read-only asset-pack backend behind src/assetio.c: one
+# ZIP named with "-pack <zip>" is consulted when a loose asset file is absent.
+# Off by default, so the default build is unchanged and needs no extra tree.
+# Only the pieces this engine uses are compiled -- the platform driver, the
+# directory mount and the ZIP archiver -- and the other archivers are switched
+# off with PHYSFS_SUPPORTS_*, not built and dropped.
+#
+# The vendored source is zlib-licensed (third_party/physfs/LICENSE.txt) and is
+# consumed as-is: this build never patches it.
+MUGEN_PHYSFS ?= 0
+ifneq ($(filter-out 0 1,$(MUGEN_PHYSFS)),)
+  $(error MUGEN_PHYSFS must be 0 or 1)
+endif
+ifeq ($(MUGEN_PHYSFS),1)
+  PHYSFS_DIR := $(TP_DIR)/physfs
+  ifeq ($(MUGEN_FAMILY),win32)
+    PHYSFS_PLATFORM_SRCS := physfs_platform_windows.c
+    PHYSFS_PLATFORM_LIBS := -ladvapi32
+    PHYSFS_CFLAGS_PLAT := -DPHYSFS_STATIC
+  else
+    PHYSFS_PLATFORM_SRCS := physfs_platform_posix.c physfs_platform_unix.c
+    PHYSFS_PLATFORM_LIBS :=
+    PHYSFS_CFLAGS_PLAT :=
+  endif
+  PHYSFS_SRCS := physfs.c physfs_byteorder.c physfs_unicode.c \
+                 $(PHYSFS_PLATFORM_SRCS) \
+                 physfs_archiver_dir.c physfs_archiver_unpacked.c physfs_archiver_zip.c
+  PHYSFS_OBJS := $(patsubst %.c,$(OBJ_DIR)/physfs/%.o,$(PHYSFS_SRCS))
+  PHYSFS_CFLAGS := $(PHYSFS_CFLAGS_PLAT) \
+      -DPHYSFS_SUPPORTS_7Z=0 -DPHYSFS_SUPPORTS_GRP=0 -DPHYSFS_SUPPORTS_WAD=0 \
+      -DPHYSFS_SUPPORTS_CSM=0 -DPHYSFS_SUPPORTS_HOG=0 -DPHYSFS_SUPPORTS_MVL=0 \
+      -DPHYSFS_SUPPORTS_QPAK=0 -DPHYSFS_SUPPORTS_ROFS=0 -DPHYSFS_SUPPORTS_SLB=0 \
+      -DPHYSFS_SUPPORTS_ISO9660=0 -DPHYSFS_SUPPORTS_VDF=0 \
+      -DPHYSFS_SUPPORTS_LECARCHIVES=0 -DPHYSFS_SUPPORTS_POD=0
+  CPPFLAGS  += -I$(PHYSFS_DIR)/src
+  ENGINE_DEFS += -DMUGEN_PHYSFS=1
+  SYS_LIBS  += $(PHYSFS_PLATFORM_LIBS)
+  CONFIG_ID += physfs=1
+else
+  PHYSFS_OBJS :=
+  CONFIG_ID += physfs=0
+endif
+
 # SANITIZE=address (or undefined,thread) instruments the engine and links the
 # runtime. Used while bringing up a new platform; not for shipping builds.
 ifneq ($(SANITIZE),)
@@ -943,7 +990,7 @@ LZ4_OBJ := $(OBJ_DIR)/lz4/lz4.o
 
 LUA_LIB := $(LIB_DIR)/liblua.a
 LRS_LIB := $(LIB_DIR)/libresample.a
-TP_LIBS := $(LUA_LIB) $(LRS_LIB) $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS)
+TP_LIBS := $(LUA_LIB) $(LRS_LIB) $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) $(PHYSFS_OBJS)
 
 # Resources: the error dialog (200) and version info from mugen.rc, plus an
 # assembly manifest (the original embeds one the same way, as RT_MANIFEST 1).
@@ -969,7 +1016,8 @@ endif
 # --------------------------------------------------------------------- rules
 
 .PHONY: all clean distclean check-toolchain check-libs check-pkgconfig help install perf \
-        validate validate-run sffcli sndcli check-memprof-buckets check-explods-count
+        validate validate-run sffcli sndcli check-memprof-buckets check-explods-count \
+        check-assetio check-physfs-sources
 .DELETE_ON_ERROR:
 
 # check-pkgconfig runs first so a missing .pc file is reported as such instead
@@ -994,7 +1042,7 @@ $(TARGET): $(ENGINE_OBJS) $(RC_OBJ) $(TP_LIBS) $(FFMPEG_STAMP) $(GGPO_LIB)
 	$(Q)$(CC) $(ARCHFLAGS) -o $@ $(ENGINE_OBJS) $(RC_OBJ) \
 	    $(PLAT_LDFLAGS) $(CROSS_LDFLAGS) \
 	    -L$(LIB_DIR) -llua -lresample \
-	    $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) \
+	    $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) $(PHYSFS_OBJS) \
 	    $(FFMPEG_LINK) $(GGPO_LIB) $(PKG_LIBS) $(SYS_LIBS) \
 	    $(LINK_MODE)
 
@@ -1199,6 +1247,16 @@ $(MINIZIP_OBJ): $(TP_DIR)/minizip-0.15/unzip.c $(CONFIG_STAMP)
 	@echo "  CC      $<"
 	$(Q)mkdir -p $(dir $@)
 	$(Q)$(CC) $(TP_CFLAGS) -I$(TP_DIR)/minizip-0.15 -I$(SDK_DIR)/include -c $< -o $@
+
+# --- PhysicsFS (optional asset-pack backend) --------------------------------
+#
+# Built with the third-party warning policy (-w): it is upstream code, not ours.
+ifeq ($(MUGEN_PHYSFS),1)
+$(OBJ_DIR)/physfs/%.o: $(PHYSFS_DIR)/src/%.c $(CONFIG_STAMP)
+	@echo "  CC      $<"
+	$(Q)mkdir -p $(dir $@)
+	$(Q)$(CC) $(TP_CFLAGS) $(PHYSFS_CFLAGS) -c $< -o $@
+endif
 
 # --- lz4 (v1.10.0) ----------------------------------------------------------
 # mugen-unleashed addition: the LZ4 block codec behind sprite format 13.
@@ -1411,9 +1469,54 @@ $(SFF3_TEST_DIR)/probe.o: tools/test_sff3_engine.c $(CONFIG_STAMP)
 -include $(SFF3_TEST_DIR)/main.d $(SFF3_TEST_DIR)/probe.d
 SFF3_PROBE_OBJS := $(filter-out $(OBJ_DIR)/src/main.o $(OBJ_DIR)/src/platform_main_win32.o,$(ENGINE_OBJS)) $(SFF3_TEST_DIR)/main.o $(SFF3_TEST_DIR)/probe.o
 $(SFF3_PROBE): $(SFF3_PROBE_OBJS) $(TP_LIBS) $(FFMPEG_STAMP) $(GGPO_LIB)
-	$(Q)$(CC) $(ARCHFLAGS) -o $@ $(SFF3_PROBE_OBJS) $(PLAT_LDFLAGS) $(CROSS_LDFLAGS) -L$(LIB_DIR) -llua -lresample $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) $(FFMPEG_LINK) $(GGPO_LIB) $(PKG_LIBS) $(SYS_LIBS) $(LINK_MODE) $(if $(filter win32,$(MUGEN_FAMILY)),-mconsole)
+	$(Q)$(CC) $(ARCHFLAGS) -o $@ $(SFF3_PROBE_OBJS) $(PLAT_LDFLAGS) $(CROSS_LDFLAGS) -L$(LIB_DIR) -llua -lresample $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) $(PHYSFS_OBJS) $(FFMPEG_LINK) $(GGPO_LIB) $(PKG_LIBS) $(SYS_LIBS) $(LINK_MODE) $(if $(filter win32,$(MUGEN_FAMILY)),-mconsole)
 sff3-probe: $(SFF3_PROBE)
 .PHONY: sff3-probe
+
+# --- Asset I/O and asset-pack checks ----------------------------------------
+#
+# The fixture from docs/FILE_IO_PLAN.md: a loose tree plus a ZIP holding the same
+# paths, checking that a loose file wins over the pack, that text and binary
+# reads agree with the loose copy, and that a path leaving the pack is refused.
+# It links the engine's own objects, so the real Stream and the real resolver
+# are what gets exercised. Packed checks are skipped when MUGEN_PHYSFS=0.
+ASSETIO_TEST_DIR := $(BUILD)/assetio-test
+ASSETIO_TEST := $(ASSETIO_TEST_DIR)/test_assetio$(if $(filter win32,$(MUGEN_FAMILY)),.exe)
+$(ASSETIO_TEST_DIR)/main.o: src/main.c $(CONFIG_STAMP)
+	@mkdir -p $(ASSETIO_TEST_DIR)
+	$(Q)$(CC) $(ENGINE_CFLAGS) $(CPPFLAGS) -DMUGEN_NO_ENTRY -MMD -MP -c $< -o $@
+$(ASSETIO_TEST_DIR)/test_assetio.o: tools/test_assetio.c $(CONFIG_STAMP)
+	@mkdir -p $(ASSETIO_TEST_DIR)
+	$(Q)$(CC) $(ENGINE_CFLAGS) $(CPPFLAGS) -MMD -MP -c $< -o $@
+-include $(ASSETIO_TEST_DIR)/main.d $(ASSETIO_TEST_DIR)/test_assetio.d
+ASSETIO_TEST_OBJS := $(filter-out $(OBJ_DIR)/src/main.o $(OBJ_DIR)/src/platform_main_win32.o,$(ENGINE_OBJS)) \
+                     $(ASSETIO_TEST_DIR)/main.o $(ASSETIO_TEST_DIR)/test_assetio.o
+$(ASSETIO_TEST): $(ASSETIO_TEST_OBJS) $(TP_LIBS) $(FFMPEG_STAMP) $(GGPO_LIB)
+	@echo "  LD      $@"
+	$(Q)mkdir -p $(dir $@)
+	$(Q)$(CC) $(ARCHFLAGS) -o $@ $(ASSETIO_TEST_OBJS) $(PLAT_LDFLAGS) $(CROSS_LDFLAGS) \
+	    -L$(LIB_DIR) -llua -lresample $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) $(PHYSFS_OBJS) \
+	    $(FFMPEG_LINK) $(GGPO_LIB) $(PKG_LIBS) $(SYS_LIBS) $(LINK_MODE) $(if $(filter win32,$(MUGEN_FAMILY)),-mconsole)
+
+.PHONY: check-assetio check-physfs-sources
+# Compiles the vendored PhysicsFS sources and the asset layer for this target
+# without linking the engine, so bringing the backend up on a new platform is a
+# cheap check instead of a full build:
+#
+#   make MUGEN_PHYSFS=1 BUILD=build/physfs-check check-physfs-sources
+#
+# A separate BUILD keeps it from disturbing an existing tree, and nothing is
+# linked, so no FFmpeg build is triggered.
+check-physfs-sources: $(PHYSFS_OBJS) $(OBJ_DIR)/src/assetio.o
+ifeq ($(MUGEN_PHYSFS),1)
+	@echo "  OK      PhysicsFS and the asset layer compile for $(MUGEN_TARGET)"
+else
+	@echo "check-physfs-sources needs MUGEN_PHYSFS=1" >&2; exit 1
+endif
+
+check-assetio: $(ASSETIO_TEST)
+	@rm -rf "$(ASSETIO_TEST_DIR)/work"
+	$(Q)"$(ASSETIO_TEST)" "$(ASSETIO_TEST_DIR)/work"
 
 ifeq ($(MUGEN_VIDEO_BG),1)
 WEBM_TEST := $(BUILD)/test-webm$(if $(filter win32,$(MUGEN_FAMILY)),.exe)
@@ -1436,7 +1539,7 @@ $(BENCH_SFF): build/tmp/bench_sff.c $(CONFIG_STAMP) $(SFF3_TEST_DIR)/main.o $(EN
 	@echo "  CC      $@"
 	@mkdir -p $(dir $@)
 	$(Q)$(CC) $(ENGINE_CFLAGS) $(CPPFLAGS) -c build/tmp/bench_sff.c -o $(SFF3_TEST_DIR)/bench_sff.o
-	$(Q)$(CC) $(ARCHFLAGS) -o $@ $(filter-out $(OBJ_DIR)/src/main.o $(OBJ_DIR)/src/platform_main_win32.o,$(ENGINE_OBJS)) $(SFF3_TEST_DIR)/main.o $(SFF3_TEST_DIR)/bench_sff.o $(PLAT_LDFLAGS) $(CROSS_LDFLAGS) -L$(LIB_DIR) -llua -lresample $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) $(FFMPEG_LINK) $(GGPO_LIB) $(PKG_LIBS) $(SYS_LIBS) $(LINK_MODE) $(if $(filter win32,$(MUGEN_FAMILY)),-mconsole)
+	$(Q)$(CC) $(ARCHFLAGS) -o $@ $(filter-out $(OBJ_DIR)/src/main.o $(OBJ_DIR)/src/platform_main_win32.o,$(ENGINE_OBJS)) $(SFF3_TEST_DIR)/main.o $(SFF3_TEST_DIR)/bench_sff.o $(PLAT_LDFLAGS) $(CROSS_LDFLAGS) -L$(LIB_DIR) -llua -lresample $(GLAD_OBJ) $(MINIZIP_OBJ) $(LZ4_OBJ) $(MODEL_TP_OBJS) $(PHYSFS_OBJS) $(FFMPEG_LINK) $(GGPO_LIB) $(PKG_LIBS) $(SYS_LIBS) $(LINK_MODE) $(if $(filter win32,$(MUGEN_FAMILY)),-mconsole)
 
 bench-sff: $(BENCH_SFF)
 .PHONY: bench-sff

@@ -50,7 +50,7 @@ in the code.
 ## Layout
 
 ```
-src/            123 .c + 92 .h — the engine: the reconstructed original modules
+src/            124 .c + 93 .h — the engine: the reconstructed original modules
                 plus the port, renderer, scripting and asset additions
   mugen.h       common header; type headers describe the original's structs
   symbols.h     every prototype and global, with the original's addresses
@@ -60,7 +60,8 @@ src/            123 .c + 92 .h — the engine: the reconstructed original module
   sdl2surface.c shared SDL2 scaler, proven against SDL_gfx by test_zoomdiff
   mugen.rc      error dialog (200), version info, icon 101 from res/icons
 third_party/    Lua 5.1.4, libpng 1.2.38, glad 2.1 and glad-es-3.0, minizip
-                0.15, lz4 1.10.0 (sprite format 13, a mugen-unleashed addition),
+                0.15, physfs 3.3.0 (optional ZIP asset packs, MUGEN_PHYSFS=1),
+                lz4 1.10.0 (sprite format 13, a mugen-unleashed addition),
                 ggpo (rollback netplay), sdk, libresample, vitagl,
                 cgltf-1.14 and stb (upstream desktop 3D model support).
                 ffmpeg-7.1.5 is NOT tracked: tools/fetch_ffmpeg.sh downloads the
@@ -687,6 +688,33 @@ back. The engine rewrites `[Options]`, the three `[Sound]` volumes,
 `[Input] p<n>.joystick.type` and the four `[P<n> Keys]` / `[P<n> Joystick]`
 groups in place, which is why extraction never overwrites an existing
 `data/mugen.cfg`: that file is the player's.
+
+## Asset packs (optional)
+
+`MUGEN_PHYSFS=1` adds `src/assetio.c`, one read-only view over the game tree and
+a ZIP named with `-pack <zipfile>`. The rules it must keep are in
+`docs/FILE_IO_PLAN.md`; the short version:
+
+- A loose file always wins, per candidate, and the pack is consulted only when
+  that open failed. `File_Find`'s base → motif → `./` → `data/` order and the
+  atlas-sibling rule are the original's and must not be reordered.
+- Only assets go through it. `data/mugen.cfg`, the platform overlay, `cmdline`,
+  saves, learned AI, logs and screenshots are native files, and a pack's copy of
+  a config is never read. `Stream_OpenFile` and `Ini_Open`/`Ini_OpenEditable`
+  stay native for that reason; asset callers use `Stream_OpenAssetFile` and
+  `Ini_OpenAsset(Mode)`.
+- A packed stream is `STREAM_PACKED`, which reuses `Stream.zip` for its handle
+  (the struct's layout is asserted) and applies the platform's text-mode rules
+  in `Stream_Gets`, because the backend is binary.
+- A path that names an OS location or climbs out of the pack is refused, not
+  reinterpreted: rooted paths, drive letters, `:`, and `.`/`..` components.
+
+`make check-assetio` runs the fixture (loose tree plus a ZIP with the same
+paths); it skips the packed half and checks the refusal when the switch is off.
+Still unsupported from a pack: TrueType fonts, WebM, glTF, Lua sources, and a
+legacy character ZIP stored inside a pack. `docs/BUILDING.md` ("Asset packs")
+lists what has actually been verified, and the Linux/Android/Vita backends are
+not among it.
 
 ## Testing
 

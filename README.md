@@ -20,6 +20,7 @@ unchanged.
 | 3D | [3D stages](docs/3D_STAGES.md) and screen/storyboard backgrounds from glTF models, with PBR materials, punctual lights, shadow maps and image-based lighting |
 | Scripting | [ZSS](docs/ZSS_SCRIPTING.md) structured state scripting with functions, maps and Ikemen GO `mugenVersion` semantics; `--no-zss` builds without it |
 | Assets | SFF 3.00 sprite atlases, LZ4 sprite format 13, mixed WAV/Ogg sound banks, and the `sffcli`/`sndcli`/`validate` [asset tools](docs/ASSET_TOOLS.md) |
+| Asset packs | Optional read-only ZIP packs (`-pack <zip>`, `make MUGEN_PHYSFS=1`) read through a file I/O layer that keeps configs, saves and logs native ([plan](docs/FILE_IO_PLAN.md)) |
 | Sound | SDL2_mixer as the only BGM decoder (no plugin DLLs) and an optional bounded lazy sound cache (`Snd.LazyDecode`) |
 | Video | WebM background and storyboard playback, built from a pinned FFmpeg source fetched on demand |
 | Netplay | Experimental 1v1 GGPO [rollback](docs/ROLLBACK.md) (`make MUGEN_ROLLBACK=1`) |
@@ -56,6 +57,38 @@ binding numbers keep their meaning; SDL2 targets additionally bind pads
 through SDL game-controller semantics in a `[P<n> Gamepad]` group, written with
 the built-in layout when the file has none.
 
+## Asset packs
+
+A build can read assets from a ZIP as well as from the game tree. It is off by
+default and opt-in at build time, because it adds a vendored dependency:
+
+```sh
+make MUGEN_PHYSFS=1        # Windows and Linux
+```
+
+```bat
+mugen-win32.exe -nosound -pack assets.zip -p1 kfm -p2 kfm
+```
+
+The pack holds the same layout as the tree (`chars/kfm/kfm.cns`,
+`data/fight.def`, `stages/stage0.sff`, ...). A loose file always wins, so a pack
+adds or replaces individual assets without changing how the tree is searched:
+`File_Find`'s directory order and its `atlas.` sibling rule are unchanged. A
+relative `-pack` path means the tree being played.
+
+What a pack must not hold is anything the engine writes or owns. `data/mugen.cfg`
+and the platform overlay, `cmdline`, saves, learned AI, logs and screenshots stay
+native files, and a pack's copy of a config is never read. A path that names an
+OS location or climbs out of the pack is refused rather than reinterpreted.
+
+Status, stated plainly: only the ZIP archiver is compiled, the vendored
+PhysicsFS 3.3.0 is consumed as-is under its zlib licence, and this has been built
+and run on Windows win32 only. Not yet served from a pack: TrueType fonts, WebM
+backgrounds, glTF models and Lua sources; not yet verified: the Linux, ARM64,
+Android and Vita builds with the switch on. See [the file I/O plan](docs/FILE_IO_PLAN.md)
+for the rules and [the build guide](docs/BUILDING.md#asset-packs-physfs) for the
+full status list.
+
 ## Character scripting
 
 - [CNS scripting](docs/CNS_SCRIPTING.md): character files, commands, triggers,
@@ -81,6 +114,7 @@ sh tools/test_render_baseline.sh
 sh tools/test_sdl2helpers.sh
 sh tools/test_sdl2input.sh
 SDL_AUDIODRIVER=dummy sh tools/test_sdl2audio.sh
+sh tools/test_assetio.sh
 ```
 
 The scaler/render suites compare against committed synthetic baseline hashes.

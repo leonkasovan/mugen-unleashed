@@ -630,30 +630,36 @@ Snd *Snd_Load(const char *path)
     struct Mix_Chunk *chunk;
 
     if (g_sndBufferedRead == 0) {
-        s = Stream_OpenFile(path, "rb");
+        s = Stream_OpenAssetFile(path, "rb");
         if (s == NULL) {
             return NULL;
         }
     } else {
-        FILE *fp = Compat_Fopen(path, "rb");
-        long pos, size;
+        /*
+         * Port addition: the buffered path reads through the asset layer, so a
+         * packed sound file is buffered like a loose one. Quirk kept: the
+         * original compares fread's object count against (size_t)-1, which it
+         * can never equal, so a read error is ignored and whatever was read is
+         * parsed anyway.
+         */
+        AssetFile *file = AssetIO_Open(path, "rb");
+        long size;
         void *buf;
 
-        if (fp == NULL) {
+        if (file == NULL) {
             return NULL;
         }
-        pos = ftell(fp);
-        fseek(fp, 0, SEEK_END);
-        size = ftell(fp);
-        fseek(fp, pos, SEEK_SET);
-        buf = malloc(size);
-        /* fread returns 0 or 1 here, never -1: read errors go unnoticed. */
-        if (buf == NULL || fread(buf, size, 1, fp) == (size_t)-1) {
-            fclose(fp);
+        size = AssetFile_Size(file);
+        buf = size >= 0 ? malloc((size_t)size) : NULL;
+        if (buf == NULL) {
+            AssetFile_Close(file);
             return NULL;
         }
-        fclose(fp);
-        s = Stream_OpenMemory(buf, size);
+        if (size > 0) {
+            (void)AssetFile_Read(buf, size, file);
+        }
+        AssetFile_Close(file);
+        s = Stream_OpenMemory(buf, (int)size);
         if (s == NULL) {
             free(buf);
             return NULL;
@@ -890,8 +896,8 @@ struct Mix_Chunk *Snd_DecodeWavResampled(Stream *s, int *status)
 
 /*
  * 0x0046F520: decodes the WAV data of s with SDL_mixer, retrying with a
- * cleaned-up copy (Snd_RepairWav) when SDL rejects it. Only file and plain
- * memory streams are supported. *status is 0 even when SDL fails both times.
+ * cleaned-up copy (Snd_RepairWav) when SDL rejects it. File, plain memory and
+ * packed streams are supported. *status is 0 even when SDL fails both times.
  *
  * Quirks kept: the first RWops leaks when the repaired copy is used, and
  * both leak when the copy cannot be made; the RWops of the copy is freed
@@ -909,6 +915,10 @@ struct Mix_Chunk *Snd_DecodeWavSDL(Stream *s, int *status)
         int offset = (int)(s->pos - s->begin);
         long size = Stream_GetSize(s);
         rw = SDL_RWFromMem(s->pos, size - offset);
+    } else if (s->type == STREAM_PACKED) {
+        /* Port addition: an asset pack entry. The RWops borrows the stream, so
+         * the SDL_FreeRW below disposes of it exactly like the two cases above. */
+        rw = Stream_ToSDLRWops(s);
     } else {
         goto fail;
     }

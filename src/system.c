@@ -201,6 +201,23 @@ void System_Init(void)
     }
 
     /*
+     * Port addition (docs/FILE_IO_PLAN.md): mount the asset pack named on the
+     * command line. After the game directory has been entered, so a relative
+     * path means the tree the engine is about to read, and before any asset
+     * loader runs. A pack that cannot be mounted is fatal rather than ignored:
+     * a session that silently lost its assets would look like a broken game.
+     * With no pack requested this does nothing and logs nothing, so the default
+     * run is unchanged.
+     */
+    if (AssetIO_PackPath()[0] != '\0') {
+        if (!AssetIO_Startup()) {
+            Error_Printf("Cannot mount asset pack %s\n", AssetIO_Error());
+            Error_Exit();
+        }
+        Log_Printf("Mounted asset pack %s\n", AssetIO_PackPath());
+    }
+
+    /*
      * Port addition: the configurations are embedded in the executable. Write
      * the ones the tree is missing before Config_Load opens them, so a tree (or
      * an install/, APK or VPK payload) needs no config copied in by hand. An
@@ -788,6 +805,13 @@ void System_Deinit(void)
     Sound_Deinit();
     Log_Printf("OK\n");
     SDL_Quit();
+    /*
+     * Port addition: last, after every decoder, worker and loader that could
+     * still hold an asset has been torn down above. On Android this also
+     * releases the pack of the tree being left before Folder_SwitchPending
+     * mounts the next one.
+     */
+    AssetIO_Shutdown();
 }
 
 /* ------------------------------------------------------------------ input */
@@ -1128,7 +1152,7 @@ int Fight_Load(const char *path)
     int i, j;
 
     Log_Printf("    Opening fight data file %s...", path);
-    s = Stream_OpenFile(path, "rt");
+    s = Stream_OpenAssetFile(path, "rt");
     ini = NULL;
     if (s != NULL) {
         ini = Ini_Parse(s, INI_MODE_READ);

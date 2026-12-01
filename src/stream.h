@@ -5,7 +5,11 @@
 enum {
     STREAM_FILE = 1,    /* stdio FILE */
     STREAM_MEMORY = 2,  /* caller-provided buffer */
-    STREAM_ZIP = 3      /* file inside a .zip, inflated into memory */
+    STREAM_ZIP = 3,     /* file inside a .zip, inflated into memory */
+    /* Port addition (docs/FILE_IO_PLAN.md): a file read through the asset I/O
+     * layer's archive backend. It is binary underneath, so the text behavior
+     * "rt" promises is produced by Stream_Gets rather than by the backend. */
+    STREAM_PACKED = 4
 };
 
 /* Buffer allocators for Stream.buf_alloc. */
@@ -29,7 +33,7 @@ enum {
 typedef struct Stream {
     int type;               /* 0x00 STREAM_* */
     FILE *fp;               /* 0x04 STREAM_FILE */
-    void *zip;              /* 0x08 STREAM_ZIP: unzFile */
+    void *zip;              /* 0x08 STREAM_ZIP: unzFile; STREAM_PACKED: AssetFile */
     unsigned char *begin;   /* 0x0C memory streams: data */
     unsigned char *end;     /* 0x10 */
     unsigned char *pos;     /* 0x14 read position */

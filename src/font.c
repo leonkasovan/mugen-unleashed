@@ -541,7 +541,7 @@ void Font_Printf(Font *font, int x, int y, int align, int bank, int r, int g, in
 Font *Font_Load(const char *path, int height)
 {
     char dir[0x204];
-    Stream *s = Stream_OpenFile(path, "rb");
+    Stream *s = Stream_OpenAssetFile(path, "rb");
     Font *font;
 
     if (s == NULL) {

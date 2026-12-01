@@ -1,6 +1,12 @@
 /*
  * File lookup helpers (original module around 0x40C1D0-0x40C3E8, next to the
  * error reporting code).
+ *
+ * Port addition (docs/FILE_IO_PLAN.md): the probes and opens here go through
+ * the asset I/O layer, which answers from a loose file first and from a mounted
+ * asset pack only when that fails. The candidate order, the atlas-sibling rule
+ * and every error message are the original's; only the backend is new, so a
+ * build with no pack behaves exactly as before.
  */
 #include "mugen.h"
 #include "sffatlas.h"
@@ -22,12 +28,9 @@ int Sff_AtlasSibling(const char *path, char *out, size_t capacity)
 /* 0x0040C1D0 */
 int File_Exists(const char *path)
 {
-    FILE *fp = Compat_Fopen(path, "rb");
-
-    if (fp != NULL) {
-        fclose(fp);
-    }
-    return fp != NULL;
+    /* Port addition: loose file or asset pack; both are "exists" to a caller
+     * that only wants to know whether a later open can succeed. */
+    return AssetIO_Exists(path);
 }
 
 /*
@@ -76,7 +79,6 @@ static int find_file(const char *path, char *out, char *dir_out, const char *bas
         prefixes[0] = "";
     }
     for (i = 0; i < 4; i++) {
-        FILE *fp;
         int len;
         if (prefixes[i] == NULL) {
             continue;
@@ -86,10 +88,9 @@ static int find_file(const char *path, char *out, char *dir_out, const char *bas
             continue;
         }
         char sibling[sizeof(full)+6];
-        fp = sprites && Sff_AtlasSibling(full, sibling, sizeof(sibling)) ? Compat_Fopen(sibling, "rb") : NULL;
-        if (!fp) fp = Compat_Fopen(full, "rb");
-        if (fp != NULL) {
-            fclose(fp);
+        int found = sprites && Sff_AtlasSibling(full, sibling, sizeof(sibling)) && AssetIO_Exists(sibling);
+        if (!found) found = AssetIO_Exists(full);
+        if (found) {
             if (sprites && !(*sprites = Sff_Load(full))) continue;
             if (dir_out != NULL) {
                 /* This prefix is bounded by the already checked full path. */

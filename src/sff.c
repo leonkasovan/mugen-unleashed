@@ -946,34 +946,37 @@ static SpriteSet *Sff_LoadFileExact(const char *path, const int *select, int req
     Stream *s;
 
     if (!g_bufferedRead || select) {
-        s = Stream_OpenFile(path, "rb");
+        s = Stream_OpenAssetFile(path, "rb");
         if (s == NULL) {
             return NULL;
         }
     } else {
-        FILE *fp = Compat_Fopen(path, "rb");
-        long pos, size;
+        /*
+         * Port addition: the buffered path reads through the asset layer, so a
+         * packed sprite file is buffered the same way a loose one is. The
+         * original's rules are kept: the buffer is the file's size, the read is
+         * one item of that size, and a short read rejects the file.
+         */
+        AssetFile *file = AssetIO_Open(path, "rb");
+        long size;
         void *buf;
 
-        if (fp == NULL) {
+        if (file == NULL) {
             return NULL;
         }
-        pos = ftell(fp);
-        fseek(fp, 0, SEEK_END);
-        size = ftell(fp);
-        fseek(fp, pos, SEEK_SET);
-        buf = malloc(size);
+        size = AssetFile_Size(file);
+        buf = size > 0 ? malloc((size_t)size) : NULL;
         if (buf == NULL) {
-            fclose(fp);
+            AssetFile_Close(file);
             return NULL;
         }
-        if (fread(buf, size, 1, fp) < 1) {
-            fclose(fp);
+        if (AssetFile_Read(buf, size, file) != size) {
+            AssetFile_Close(file);
             free(buf);
             return NULL;
         }
-        fclose(fp);
-        s = Stream_OpenMemory(buf, size);
+        AssetFile_Close(file);
+        s = Stream_OpenMemory(buf, (int)size);
         if (s == NULL) {
             free(buf);
             return NULL;

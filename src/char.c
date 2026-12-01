@@ -529,7 +529,7 @@ CharData *Char_Load(const char *dir, const char *def)
         Log_Printf("Loading zipped character %s:%s...\n", dir, def);
         c = Char_LoadDef(dir, s);
     } else {
-        s = Stream_OpenFile(path, "rt");
+        s = Stream_OpenAssetFile(path, "rt");
         if (s == NULL) {
             Error_Printf("Can't open %s\n", def);
             return NULL;
@@ -560,7 +560,7 @@ static Stream *Char_OpenFile(int is_zip, Stream *zs, const char *dir, const char
         return zs;
     }
     Path_Join(name, dir, path);
-    return Stream_OpenFile(path, mode);
+    return Stream_OpenAssetFile(path, mode);
 }
 
 /* Port addition: explicit suffix dispatch only; constants and CMD stay CNS.
@@ -591,11 +591,11 @@ static int Char_LoadZssStates(int is_zip, Stream *archive, const char *dir,
         if (Stream_ZipLoad(archive, name) == 1) source = archive;
     } else {
         Path_Join(name, dir, path);
-        source = Stream_OpenFile(path, "rt");
+        source = Stream_OpenAssetFile(path, "rt");
     }
     /* Common states keep the existing character-first, File_Find fallback. */
     if (source == NULL && common && File_Find(name, path, NULL, NULL)) {
-        source = Stream_OpenFile(path, "rt");
+        source = Stream_OpenAssetFile(path, "rt");
         owned = 1;
     }
     if (source == NULL) {
@@ -896,7 +896,7 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
                 opened = Stream_ZipLoad(zs, buf);
             } else {
                 Path_Join(buf, dir, path);
-                zs = Stream_OpenFile(path, "rt");
+                zs = Stream_OpenAssetFile(path, "rt");
                 opened = zs != NULL;
             }
             if (opened == 1) {
@@ -914,7 +914,7 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
                 if (!File_Find(buf, path, NULL, NULL)) {
                     return NULL;
                 }
-                ini = Ini_OpenMode(path, mode);
+                ini = Ini_OpenAssetMode(path, mode);
                 if (ini == NULL) {
                     Error_Printf("Error reading %s\n", path);
                     return NULL;
@@ -1014,7 +1014,7 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
             } else {
                 Stream *ss;
                 Path_Join(buf, dir, path);
-                ss = Stream_OpenFile(path, "rb");
+                ss = Stream_OpenAssetFile(path, "rb");
                 if (ss == NULL) {
                     Error_Printf("Could not open file: %s\n", buf);
                     return NULL;

@@ -123,7 +123,7 @@ static void LoadAssets(void *owner, Ini *def, const char *dir, Stream *archive)
                 continue;
             }
             Path_Join(asset->path, dir, path);
-            source = Stream_OpenFile(path, "rb");
+            source = Stream_OpenAssetFile(path, "rb");
         }
         if (source) {
             enum { MAX_SHADER_SOURCE = 256 * 1024 };

@@ -132,6 +132,30 @@ Ini *Ini_OpenEditable(const char *path)
     return Ini_OpenMode(path, INI_MODE_EDIT);
 }
 
+/*
+ * Port addition (docs/FILE_IO_PLAN.md): opens an INI that belongs to an asset
+ * -- a character, stage, motif, font or storyboard -- which may live in the
+ * mounted asset pack. The config files the engine writes back keep using
+ * Ini_Open/Ini_OpenEditable, which stay native.
+ */
+Ini *Ini_OpenAssetMode(const char *path, int mode)
+{
+    Stream *s = Stream_OpenAssetFile(path, "rt");
+    Ini *ini;
+
+    if (s == NULL) {
+        return NULL;
+    }
+    ini = Ini_Parse(s, mode);
+    Stream_Close(s);
+    return ini;
+}
+
+Ini *Ini_OpenAsset(const char *path)
+{
+    return Ini_OpenAssetMode(path, INI_MODE_READ);
+}
+
 /* 0x00469BC0 */
 Ini *Ini_Parse(Stream *s, int mode)
 {

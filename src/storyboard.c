@@ -124,7 +124,7 @@ void Storyboard_PlayFile(const char *path)
         Log_Printf("Storyboard file not found: %s", path);
         return;
     }
-    ini = Ini_Open(found);
+    ini = Ini_OpenAsset(found);
     if (ini == NULL) {
         Error_Printf("Error loading storyboard: %s\n", path);
         return;
@@ -193,7 +193,7 @@ Cutscene *Storyboard_Load(const char *path)
     Ini *ini = NULL;
     Cutscene *cs;
 
-    s = Stream_OpenFile(path, "rt");
+    s = Stream_OpenAssetFile(path, "rt");
     if (s != NULL) {
         ini = Ini_Parse(s, INI_MODE_READ);
         Stream_Close(s);

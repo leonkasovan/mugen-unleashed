@@ -179,6 +179,54 @@ ZSS scripting is compiled in by default on every target. `--no-zss` turns it off
 
 `--no-shaderset` omits custom sprite effects, not the renderer's built-in shaders. To compare with and without pack effects using the same executable, set `[Video] ShaderSet = 0` in `data/mugen.cfg` and restart. See [ShaderSet](SHADERSET.md).
 
+## Asset packs (PhysicsFS)
+
+`MUGEN_PHYSFS=1` adds a read-only ZIP backend behind `src/assetio.c`, selected at
+run time with `-pack <zipfile>`. It is off by default: without the switch the
+engine has no pack code at all and `-pack` is refused, so a default build reads
+the game tree exactly as before. The full design, precedence rules and limits are
+in [the file I/O plan](FILE_IO_PLAN.md).
+
+```sh
+make MUGEN_PHYSFS=1                       # GNU Make (Windows and Linux)
+make MUGEN_PHYSFS=1 check-assetio         # the layer's own test
+```
+
+```bat
+mugen-win32.exe -nosound -pack assets.zip -p1 kfm -p2 kfm
+```
+
+A pack holds the same layout as the game tree (`chars/kfm/kfm.cns`,
+`data/fight.def`, `stages/stage0.sff`, ...) and is consulted only when the loose
+file is absent, so a pack can add or replace individual assets without changing
+how the tree is searched. What a pack must not hold is anything the engine
+writes or owns: `data/mugen.cfg` and the platform overlay, `cmdline`, saves,
+learned AI, logs and screenshots stay native files, and a pack's copy of a
+config is never read.
+
+Only the ZIP archiver is compiled (the other PhysicsFS archivers are switched
+off with `PHYSFS_SUPPORTS_*`), and the vendored 3.3.0 source is consumed as-is
+under its zlib licence. The pack is mounted after the game directory is entered,
+so a relative `-pack` path means the tree being played, and it is unmounted at
+shutdown and on an Android folder switch.
+
+Status of this feature, stated plainly:
+
+- Verified here: Windows win32 build and `make check-assetio`; a quick-VS run with
+  `chars/kfm/kfm.cns`, `chars/kfm/kfm.sff`, `data/fight.def` and a stage SFF
+  deleted from the tree and served from the pack produced a log identical to the
+  loose run except for the `Mounted asset pack` line.
+- Not yet supported from a pack: TrueType fonts (`font.c` still calls
+  `TTF_OpenFont`), WebM backgrounds (FFmpeg opens a path), glTF models (cgltf
+  opens a path) and Lua sources loaded with `luaL_loadfile`. These log the same
+  failure they would for a missing file.
+- Not verified: Linux, Linux ARM64/GLES, Android and PS Vita builds with the
+  switch on. The Makefile selects `physfs_platform_posix.c` +
+  `physfs_platform_unix.c` there, and `port/cmake/PhysFS.cmake` selects the
+  Android/Vita drivers, but none of those has been built or run. Android's
+  driver additionally needs a `PHYSFS_AndroidInit` handoff that is not wired up
+  yet.
+
 ## WebM video backgrounds
 
 Windows (32- and 64-bit), Linux (including ARM64), Android and PS Vita builds enable WebM by default. The build compiles the pinned FFmpeg source with local-file VP8/VP9 decoding only.

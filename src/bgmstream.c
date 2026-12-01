@@ -554,7 +554,7 @@ int Bgm_StreamOpen(const BgmInfo *info_in)
             return 0;
         }
     }
-    file = Stream_OpenFile(info->path, "rb");
+    file = Stream_OpenAssetFile(info->path, "rb");
     if (file == NULL) {
         MatchLog_Printf(3, "Couldn't open BGM file %s!\n", info->path);
         return 0;

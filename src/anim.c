@@ -173,7 +173,7 @@ int SinTable_Init(void)
 /* 0x00463760: loads an AIR file. */
 Anim *Anim_Load(const char *path)
 {
-    Stream *s = Stream_OpenFile(path, "rt");
+    Stream *s = Stream_OpenAssetFile(path, "rt");
 
     if (s != NULL) {
         Ini *ini = Ini_Parse(s, INI_MODE_READ);

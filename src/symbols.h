@@ -1355,6 +1355,9 @@ int __cdecl Config_RequestedRenderMode(void);
 /* 0x00466b20 */ size_t __cdecl Stream_Read(void *buf, size_t size, size_t count, Stream *s);
 /* 0x00466bf0 */ int __cdecl Stream_Eof(Stream *s);
 /* 0x00466c20 */ Stream *__cdecl Stream_OpenFile(const char *path, const char *mode);
+/* Port addition (docs/FILE_IO_PLAN.md): opens an asset -- loose file first,
+ * mounted pack second. Stream_OpenFile itself stays native. */
+Stream *__cdecl Stream_OpenAssetFile(const char *path, const char *mode);
 /* 0x00466c90 */ Stream *__cdecl Stream_OpenMemory(void *data, int size);
 /* 0x00466ce0 */ int __cdecl Stream_ZipLoad(Stream *s, const char *name);
 /* 0x00466db0 */ int __cdecl Stream_ZipUnload(Stream *s);
@@ -1387,6 +1390,10 @@ int __cdecl Config_RequestedRenderMode(void);
 /* 0x00469b00 */ Ini *__cdecl Ini_Open(const char *path);
 /* 0x00469b40 */ Ini *__cdecl Ini_OpenMode(const char *path, int mode);
 /* 0x00469b80 */ Ini *__cdecl Ini_OpenEditable(const char *path);
+/* Port addition (docs/FILE_IO_PLAN.md): an asset INI, which may be in the
+ * mounted pack. The config files the engine writes back stay on Ini_Open. */
+Ini *__cdecl Ini_OpenAsset(const char *path);
+Ini *__cdecl Ini_OpenAssetMode(const char *path, int mode);
 /* 0x00469bc0 */ Ini *__cdecl Ini_Parse(Stream *s, int mode);
 /* 0x0046a150 */ int __cdecl Ini_Save(Ini *ini, const char *path);
 /* Port addition: appends a line to an editable Ini. */

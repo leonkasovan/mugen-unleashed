@@ -207,6 +207,7 @@ int  Memprof_Suspended(void);
 #endif
 
 #include "util.h"
+#include "assetio.h"
 #include "stream.h"
 #include "ini.h"
 #include "palette.h"

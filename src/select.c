@@ -67,7 +67,7 @@ int Select_OpenDef(const char *path)
     SelectUpdate_Auto(found);
 #endif
     ini = NULL;
-    if (s == NULL) s = Stream_OpenFile(found, "rt");
+    if (s == NULL) s = Stream_OpenAssetFile(found, "rt");
     if (s != NULL) {
         ini = Ini_Parse(s, INI_MODE_READ);
         Stream_Close(s);
@@ -267,7 +267,7 @@ static int Select_HasStage(const char *path)
 static Ini *Select_OpenIni(const char *path)
 {
     Ini *ini = NULL;
-    Stream *s = Stream_OpenFile(path, "rt");
+    Stream *s = Stream_OpenAssetFile(path, "rt");
 
     if (s != NULL) {
         ini = Ini_Parse(s, INI_MODE_READ);

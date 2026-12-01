@@ -200,7 +200,7 @@ int System_LoadMotif(void)
 
     Log_Printf("  Load system file %s...", g->motif_file);
     Path_Join(g->motif_file, g->motif_dir, path);
-    s = Stream_OpenFile(path, "rt");
+    s = Stream_OpenAssetFile(path, "rt");
     ini = NULL;
     if (s != NULL) {
         ini = Ini_Parse(s, INI_MODE_READ);
@@ -545,7 +545,7 @@ void System_ReloadMotif(void)
     if (g->title_bg == NULL || g->versus_bg == NULL || g->select_bg == NULL || g->option_bg == NULL) {
         Log_Printf("Reloading system background data...");
         Path_Join(g->motif_file, g->motif_dir, path);
-        s = Stream_OpenFile(path, "rt");
+        s = Stream_OpenAssetFile(path, "rt");
         ini = NULL;
         if (s != NULL) {
             ini = Ini_Parse(s, INI_MODE_READ);

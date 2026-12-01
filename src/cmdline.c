@@ -13,6 +13,8 @@ static const char cmdline_usage[] =
     " -h -?               Help\n"
     " -log <logfile>      Records match data to <logfile>\n"
     " -r <sysfile>        Loads motif <sysfile>. eg. -r motifdir or -r motifdir/system.def\n"
+    " -pack <zipfile>     Reads assets from <zipfile> as well as the game tree\n"
+    "                     (port addition; needs a build with MUGEN_PHYSFS=1)\n"
     "\n"
     "Quick VS Options:\n"
     " -p<n> <playername>  Loads player n, eg. -p3 kfm\n"
@@ -218,6 +220,25 @@ void CmdLine_Parse(int argc, char **argv)
             break;
         case 'p': {
             int n;
+            /*
+             * Port addition (docs/FILE_IO_PLAN.md): -pack names a read-only ZIP
+             * the asset loaders consult when a loose file is absent. It shares
+             * the 'p' prefix with -p<n>, which requires a digit in arg[2], so
+             * the two cannot be confused. A build without the backend refuses
+             * the option instead of silently reading nothing from the pack.
+             */
+            if (strcmp(opt, "pack") == 0) {
+#ifndef MUGEN_PHYSFS
+                fputs("-pack requires a build with MUGEN_PHYSFS=1.\n", stderr);
+                exit(EXIT_FAILURE);
+#else
+                if (!has_value) {
+                    CmdLine_Help();
+                }
+                AssetIO_SetPackPath(argv[++i]);
+                break;
+#endif
+            }
             if (arg[2] < '1' || arg[2] > '4' || !has_value) {
                 CmdLine_Help();
             }

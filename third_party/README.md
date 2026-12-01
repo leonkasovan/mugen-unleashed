@@ -20,6 +20,7 @@ SDL2_mixer and SDL2_ttf come from the selected platform dependency tree.
 | `libresample/` | libresample 0.1.3 by Dominic Mazzoni, vendored and ported to multi-channel to match Elecbyte's ABI. See `libresample/VENDORED.md` | BSD / LGPL |
 | `ffmpeg-7.1.5/` | [FFmpeg n7.1.5](https://github.com/FFmpeg/FFmpeg/tree/n7.1.5), downloaded (not tracked) for WebM backgrounds | See `LICENSE.md` and `COPYING.*` |
 | `ggpo/` | Native GGPO SDK with POSIX support for Linux rollback. See `ggpo/README.mugen.md` | MIT (`LICENSE`) |
+| `physfs/` | PhysicsFS 3.3.0 by Ryan C. Gordon, the optional read-only ZIP asset-pack backend (`make MUGEN_PHYSFS=1`; a mugen-unleashed addition, not in the original) | zlib (`LICENSE.txt`) |
 
 Fetch the FFmpeg source with `sh tools/fetch_ffmpeg.sh` (it verifies a pinned
 SHA-256). The directory is not tracked, so a zip checkout can build WebM too.

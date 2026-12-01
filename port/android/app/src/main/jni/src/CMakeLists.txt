@@ -36,6 +36,9 @@ option(MUGEN_MODEL3D "Opt-in GLES glTF model renderer (device qualification requ
 option(MUGEN_VIDEO_BG "WebM video backgrounds" ON)
 option(MUGEN_SHADERSET "Custom ShaderSet sprite effects" ON)
 option(MUGEN_ZSS "ZSS scripting (structured Ikemen states)" ON)
+# Read-only ZIP asset packs (docs/FILE_IO_PLAN.md). Off by default: the engine
+# reads the game tree exactly as before, and "-pack <zip>" is refused.
+option(MUGEN_PHYSFS "Read-only ZIP asset packs (PhysicsFS)" OFF)
 if(MUGEN_MODEL3D AND NOT MUGEN_GLES)
     message(FATAL_ERROR "MUGEN_MODEL3D requires MUGEN_GLES=ON on Android")
 endif()
@@ -168,6 +171,11 @@ mugen_embed_lua(main "${MUGEN_ROOT}")
 if(MUGEN_MODEL3D)
     include("${MUGEN_ROOT}/port/cmake/Model3D.cmake")
     mugen_enable_model3d(main "${MUGEN_ROOT}")
+endif()
+
+if(MUGEN_PHYSFS)
+    include("${MUGEN_ROOT}/port/cmake/PhysFS.cmake")
+    mugen_enable_physfs(main)
 endif()
 
 target_include_directories(main PRIVATE ${ANDROID_INCLUDES})

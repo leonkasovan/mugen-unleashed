@@ -1,6 +1,7 @@
 /*
- * Read-only streams over files, memory buffers and zip entries
- * (original module 0x466A30-0x467500). Errors are reported in g_streamError.
+ * Read-only streams over files, memory buffers, zip entries and files inside a
+ * mounted asset pack (original module 0x466A30-0x467500). Errors are reported
+ * in g_streamError.
  */
 #include "mugen.h"
 
@@ -14,6 +15,14 @@ int Stream_GetByte(Stream *s)
 {
     if (s->type == STREAM_FILE) {
         return fgetc(s->fp);
+    }
+    if (s->type == STREAM_PACKED) {
+        unsigned char c;
+
+        if (AssetFile_Read(&c, 1, (AssetFile *)s->zip) != 1) {
+            return -1;
+        }
+        return c;
     }
     if (Stream_IsMemory(s)) {
         if (s->pos < s->end) {
@@ -36,6 +45,46 @@ char *Stream_Gets(Stream *s, char *buf, int size)
             g_streamError = ferror(s->fp) ? STREAM_ERR_READ : STREAM_ERR_EOF;
         }
         return r;
+    }
+    if (s->type == STREAM_PACKED) {
+        /*
+         * Port addition: the archive backend is binary, so the line rules of
+         * the stdio text mode a loose file is opened with are applied here.
+         * fgets stops after '\n' and leaves a preceding '\r' alone on POSIX;
+         * Windows text mode has already turned the pair into '\n'. Reproduce
+         * the platform the build is for, so a packed and a loose copy of the
+         * same file read identically.
+         */
+        AssetFile *file = (AssetFile *)s->zip;
+        int n = 0;
+
+        while (n < size - 1) {
+            unsigned char c;
+
+            if (AssetFile_Read(&c, 1, file) != 1) {
+                if (n == 0) {
+                    g_streamError = AssetFile_Error(file) ? STREAM_ERR_READ : STREAM_ERR_EOF;
+                    return NULL;
+                }
+                break;
+            }
+            dst[n++] = (char)c;
+            if (c == '\n') {
+#ifdef _WIN32
+                if (n >= 2 && dst[n - 2] == '\r') {
+                    dst[n - 2] = '\n';
+                    n--;
+                }
+#endif
+                break;
+            }
+        }
+        dst[n] = '\0';
+        if (n == 0) {
+            g_streamError = STREAM_ERR_EOF;
+            return NULL;
+        }
+        return buf;
     }
     if (!Stream_IsMemory(s)) {
         g_streamError = STREAM_ERR_TYPE;
@@ -72,6 +121,35 @@ size_t Stream_Read(void *buf, size_t size, size_t count, Stream *s)
         }
         return n;
     }
+    if (s->type == STREAM_PACKED) {
+        /* Port addition: the backend reads bytes, so the object count is
+         * recomputed the way the memory branch below does it. */
+        AssetFile *file = (AssetFile *)s->zip;
+        size_t total;
+        long got;
+
+        if (size == 0 || count == 0) {
+            return 0;
+        }
+        total = size * count;
+        if (total / size != count) {
+            g_streamError = STREAM_ERR_READ;
+            return 0;
+        }
+        if (total > 0x7FFFFFFF) {
+            g_streamError = STREAM_ERR_READ;
+            return 0;
+        }
+        got = AssetFile_Read(buf, (long)total, file);
+        if (got < 0) {
+            g_streamError = STREAM_ERR_READ;
+            return 0;
+        }
+        if ((size_t)got < total) {
+            g_streamError = AssetFile_Error(file) ? STREAM_ERR_READ : STREAM_ERR_EOF;
+        }
+        return (size_t)got / size;
+    }
     if (Stream_IsMemory(s)) {
         size_t total = size * count;
         if (s->pos + total > s->end) {
@@ -96,6 +174,9 @@ int Stream_Eof(Stream *s)
     if (s->type == STREAM_FILE) {
         return feof(s->fp);
     }
+    if (s->type == STREAM_PACKED) {
+        return AssetFile_Eof((AssetFile *)s->zip);
+    }
     if (Stream_IsMemory(s)) {
         return s->eof;
     }
@@ -118,6 +199,45 @@ Stream *Stream_OpenFile(const char *path, const char *mode)
         free(s);
         return NULL;
     }
+    return s;
+}
+
+/*
+ * Port addition (docs/FILE_IO_PLAN.md): opens an asset, which may be a loose
+ * file or an entry in the mounted pack. A loose file wins, and a native result
+ * becomes an ordinary STREAM_FILE over the descriptor already opened, so the
+ * lookup costs no extra open and every existing reader behaves as it did.
+ * Stream_OpenFile itself stays native: config, saves and logs use it.
+ */
+Stream *Stream_OpenAssetFile(const char *path, const char *mode)
+{
+    AssetFile *file = AssetIO_Open(path, mode);
+    Stream *s;
+    FILE *fp;
+
+    if (file == NULL) {
+        g_streamError = STREAM_ERR_OPEN;
+        return NULL;
+    }
+    s = Mem_Calloc(1, sizeof(Stream));
+    if (s == NULL) {
+        AssetFile_Close(file);
+        g_streamError = STREAM_ERR_NOMEM;
+        return NULL;
+    }
+    if (AssetFile_IsPacked(file)) {
+        s->type = STREAM_PACKED;
+        s->zip = file;
+        return s;
+    }
+    fp = AssetFile_DetachFile(file);
+    if (fp == NULL) {
+        free(s);
+        g_streamError = STREAM_ERR_OPEN;
+        return NULL;
+    }
+    s->type = STREAM_FILE;
+    s->fp = fp;
     return s;
 }
 
@@ -238,6 +358,9 @@ int Stream_Close(Stream *s)
         Stream_ZipUnload(s);
         unzClose(s->zip);
         break;
+    case STREAM_PACKED:
+        AssetFile_Close((AssetFile *)s->zip);
+        break;
     }
     free(s);
     return 0;
@@ -255,6 +378,13 @@ int Stream_Seek(Stream *s, long offset, int origin)
             g_streamError = STREAM_ERR_SEEK;
         }
         return r;
+    }
+    if (s->type == STREAM_PACKED) {
+        if (AssetFile_Seek((AssetFile *)s->zip, offset, origin) != 0) {
+            g_streamError = STREAM_ERR_SEEK;
+            return 1;
+        }
+        return 0;
     }
     if (!Stream_IsMemory(s)) {
         g_streamError = STREAM_ERR_TYPE;
@@ -285,6 +415,9 @@ long Stream_Tell(Stream *s)
 {
     if (s->type == STREAM_FILE) {
         return ftell(s->fp);
+    }
+    if (s->type == STREAM_PACKED) {
+        return AssetFile_Tell((AssetFile *)s->zip);
     }
     if (Stream_IsMemory(s)) {
         return (long)(s->pos - s->begin);
@@ -342,6 +475,72 @@ int Stream_ReadU32(Stream *s, unsigned int *out)
 }
 
 /* ---- SDL_RWops over a stream ---- */
+
+/*
+ * Port addition: RWops over a packed stream, so a decoder that insists on one
+ * (SDL_mixer for SND/WAV/OGG, SDL_ttf for a font) can read from a pack.
+ *
+ * No context is allocated -- the Stream is the state -- because two callers
+ * dispose of the RWops differently: sound.c frees it with SDL_FreeRW after
+ * Mix_LoadWAV_RW(rw, 0) and keeps the stream, while Mix_LoadMUS_RW(rw, 1) and
+ * SDL_ttf close it. Freeing only the RWops is therefore safe in every case,
+ * and the stream stays owned by whoever opened it.
+ */
+static Sint64 SDLCALL StreamPackedRW_Seek(SDL_RWops *rw, Sint64 offset, int whence)
+{
+    Stream *s = rw->hidden.unknown.data1;
+
+    if (offset < -0x7FFFFFFF || offset > 0x7FFFFFFF) {
+        return -1;
+    }
+    if (Stream_Seek(s, (long)offset, whence) != 0) {
+        return -1;
+    }
+    return (Sint64)Stream_Tell(s);
+}
+
+static size_t SDLCALL StreamPackedRW_Read(SDL_RWops *rw, void *ptr, size_t size, size_t maxnum)
+{
+    Stream *s = rw->hidden.unknown.data1;
+
+    return Stream_Read(ptr, size, maxnum, s);
+}
+
+static size_t SDLCALL StreamPackedRW_Write(SDL_RWops *rw, const void *ptr, size_t size, size_t num)
+{
+    return 0;
+}
+
+static Sint64 SDLCALL StreamPackedRW_Size(SDL_RWops *rw)
+{
+    Stream *s = rw->hidden.unknown.data1;
+    long size = Stream_GetSize(s);
+
+    return size < 0 ? -1 : (Sint64)size;
+}
+
+static int SDLCALL StreamPackedRW_Close(SDL_RWops *rw)
+{
+    SDL_FreeRW(rw);
+    return 0;
+}
+
+static SDL_RWops *Stream_PackedRWops(Stream *s)
+{
+    SDL_RWops *rw = SDL_AllocRW();
+
+    if (rw == NULL) {
+        return NULL;
+    }
+    rw->type = STREAM_RW_TYPE;
+    rw->size = StreamPackedRW_Size;
+    rw->seek = StreamPackedRW_Seek;
+    rw->read = StreamPackedRW_Read;
+    rw->write = StreamPackedRW_Write;
+    rw->close = StreamPackedRW_Close;
+    rw->hidden.unknown.data1 = s;
+    return rw;
+}
 
 #ifndef ANDROID_PORT
 /*
@@ -454,6 +653,9 @@ static int SDLCALL StreamRW_Close(SDL_RWops *rw)
 /* 0x00467420: RWops that reads through the stream (file and memory streams only). */
 SDL_RWops *Stream_ToRWops(Stream *s)
 {
+    if (s->type == STREAM_PACKED) {
+        return Stream_PackedRWops(s);
+    }
 #ifdef ANDROID_PORT
     /* Native SDL2 RWops already implement size, 64-bit seek and ownership.
      * Keep the Stream alive until the decoder and its RWops are destroyed. */
@@ -503,6 +705,9 @@ SDL_RWops *Stream_ToSDLRWops(Stream *s)
 {
     unsigned char *pos, *begin;
 
+    if (s->type == STREAM_PACKED) {
+        return Stream_PackedRWops(s);
+    }
     if (s->type == STREAM_FILE) {
         return SDL_RWFromFP(s->fp, 0);
     }

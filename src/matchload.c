@@ -275,7 +275,7 @@ void QuickVs_SetupTeams(void)
                     return;
                 }
             }
-            ini = Ini_Open(path);
+            ini = Ini_OpenAsset(path);
             if (ini == NULL) {
                 Error_Fatal("Cannot find character: %s\nPlease specify a valid character def file for QuickVS.\n",
                             path);
@@ -404,7 +404,7 @@ int Stage_Load(Stage *st)
         Stage_Unload(st);
     }
     memset(st, 0, sizeof(Stage));
-    s = Stream_OpenFile(path, "rt");
+    s = Stream_OpenAssetFile(path, "rt");
     ini = NULL;
     if (s != NULL) {
         ini = Ini_Parse(s, INI_MODE_READ);
@@ -1126,7 +1126,7 @@ int Match_LoadTeamFaces(void)
             Ini *ini;
 
             Path_Join(info->def_file, info->dir, path);
-            ini = Ini_Open(path);
+            ini = Ini_OpenAsset(path);
             g = g_game;
             if (ini != NULL) {
                 const char *spr;
