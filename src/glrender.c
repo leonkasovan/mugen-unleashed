@@ -1939,7 +1939,7 @@ void Gl_DrawSprite(int sprite, const DrawParams *dp, SpriteSet *set)
     int blended = blend != 0;
     int paletted = spr->bpp <= 8;
     int rgba32 = spr->bpp == 32;
-    int w, h, special;
+    int w, h;
     float fw, fh, left, right;
     PalFx *fx;
 
@@ -1949,6 +1949,10 @@ void Gl_DrawSprite(int sprite, const DrawParams *dp, SpriteSet *set)
     w = spr->w;
     h = spr->h;
 #ifndef MUGEN_VITA_GL
+    /* Declared here rather than above: the atlas bypass below is the only
+     * reader, so the Vita build (which has no such path) does not carry an
+     * unused variable. */
+    int special;
     float rect[4], c0, c1;
     GlTex *page = NULL;
     special = Glr_QuadSpecial(dp, &c0, &c1);
