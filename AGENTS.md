@@ -80,6 +80,10 @@ src/shaders/    every shader, embedded into the binary as C string literals for
 tools/          extract_icon.py, iconpack.py, compare_logs.py,
                 validate.c (asset-path checker, `make validate`),
                 sffcli.c (standalone SFF inspector/exporter/optimizer, `make sffcli`),
+                motifedit.c, motifpreview.c, motifui.c, motifui.html,
+                embed_motifui.ps1, test_motif_editor.ps1
+                                              (the Windows-only motif editor,
+                                              `make motifedit`, docs/MOTIF_EDITOR.md),
                 test_*.sh                     (make_win_sysroot.sh was removed
                                               with the MSYS2 entry points)
 port/           android/, psvita/ and arm64/ — the platform ports, each with a
@@ -87,8 +91,8 @@ port/           android/, psvita/ and arm64/ — the platform ports, each with a
                 scripts were removed; the plan documents below still name them
                 as a record of what was done, not as instructions)
 docs/           BUILDING.md, 3D_STAGES.md, ASSET_TOOLS.md, CNS_SCRIPTING.md,
-                LUA_SCRIPTING.md, ROLLBACK.md, SFFv3.md, SHADERSET.md,
-                ZSS_SCRIPTING.md
+                LUA_SCRIPTING.md, MOTIF_EDITOR.md, ROLLBACK.md, SFFv3.md,
+                SHADERSET.md, ZSS_SCRIPTING.md
 install/        a real M.U.G.E.N 1.1b1 installation (untracked, for testing;
                 tools/fetch_game_data.sh fetches it when absent)
 build/          all build output (git-ignored) — layout below

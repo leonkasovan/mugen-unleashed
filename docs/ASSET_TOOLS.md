@@ -6,6 +6,10 @@
 | [`sffcli`](#sffcli--inspect-export-or-convert-sprites) | List sprites and palettes, export PNGs, or write a new SFF archive. |
 | [`validate`](#validate--check-game-pack-paths) | Find missing or nonportable asset paths in a game pack and repair supported path spellings. |
 
+The screen pack's `system.def` has its own editor, documented separately in
+[MOTIF_EDITOR.md](MOTIF_EDITOR.md) (Windows only): `motifedit`, `motifpreview`
+and `motifui`.
+
 ## Build
 
 From the repository root, use the compiler and shell for your [build platform](BUILDING.md):

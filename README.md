@@ -183,6 +183,15 @@ The [asset tools guide](docs/ASSET_TOOLS.md) explains how to convert SND banks
 with `sndcli`, inspect or repack sprites with `sffcli`, and check a game pack's
 file paths with `validate`.
 
+## Motif editor
+
+The [motif editor guide](docs/MOTIF_EDITOR.md) covers the Windows-only screen
+pack editor: `motifedit` changes a `system.def` value without disturbing
+comments or line endings, `motifpreview` runs the engine against a throwaway
+copy, and `motifui` edits the main menu, character select and stage select
+screens in a local browser page. `make motifedit` builds them and
+`make check-motif` runs the harness.
+
 ## Sprite atlases, LZ4 and mixed sound banks
 
 These are mugen-unleashed additions, not part of the original engine.

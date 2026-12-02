@@ -1390,11 +1390,12 @@ validate-run: $(VALIDATE_BIN)
 # failing with a missing-file error.
 #
 # Motifedit edits only the bytes of the value it is told to set (a one-value
-# tweak stays a one-line diff, comments and line endings intact); motifpreview
-# stages ONLY system.def into a copy of the game tree under build/tmp, so an
-# experiment never rewrites the install; motifui binds 127.0.0.1 with a per-run
-# token. Tests are tools\test_motif*.ps1 (PowerShell), run by
-# `make check-motif` or by hand.
+# tweak stays a one-line diff, comments and line endings intact). Motifpreview
+# copies the game tree under build/tmp and adds ONLY the motif to it, so the
+# engine's own config/log writes land in the copy and never in the install.
+# Motifui binds 127.0.0.1 with a per-run token. The harness is
+# tools/test_motif_editor.ps1 (PowerShell), run by `make check-motif` or by
+# hand. See docs/MOTIF_EDITOR.md.
 ifeq ($(MUGEN_FAMILY),win32)
 
 MOTIFEDIT_BIN := $(BUILD)/motifedit.exe
