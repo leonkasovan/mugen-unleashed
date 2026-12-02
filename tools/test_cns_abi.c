@@ -113,6 +113,14 @@ static TargetEntry juggle_entry;
 Player *Player_FindById(int id) {return id==juggle_victim.id ? &juggle_victim : NULL;}
 TargetEntry *Targets_FindPlayer(KeyedArray *targets,Player *p)
 {(void)targets;return p==juggle_entry.player ? &juggle_entry : NULL;}
+/* The two palette boundaries run_remappalCtx crosses; palette.c/sprite.c are not
+ * linked here. A source of -1 must reach neither of them beyond the table clear,
+ * which is what the RemapPal fix below asserts. */
+static int remap_set_calls;
+int PalRemap_Set(PalRemap *r, const PalRemapEntry *e)
+{(void)r;(void)e;remap_set_calls++;return 1;}
+Palette *SpriteSet_FindPalette(SpriteSet *set, int group, int number)
+{(void)set;(void)group;(void)number;return NULL;}
 void Console_Printf(const char *fmt,...) {(void)fmt;}
 static void test_trigger_eval(Player *p, const Trigger *t);
 static void test_trigger_eval_ctx(Player *p, const Trigger *t, ExprEvalCtx *ctx);
@@ -158,6 +166,11 @@ static void keys(const char *type, const char *range)
         key_names[key_count] = "v"; key_values[key_count++] = "0";
         key_names[key_count] = "range"; key_values[key_count++] = range;
     }
+}
+static void key_set(const char *name, const char *value)
+{
+    assert(key_count < 8);
+    key_names[key_count] = name; key_values[key_count++] = value;
 }
 static void test_controller_parse(void)
 {
@@ -214,6 +227,131 @@ static void test_clipboard(void)
     run_clipboard(&player, &sc, NULL); assert(strlen(clipboard) == 4095); free(sc.params);
     assert(!CnsText_Parse("\"bad\\"));
     puts("ok: clipboard percent literals, numeric parameters, truncation, malformed escape");
+}
+static void test_original_bug_fixes(void)
+{
+    StateCtrl sc;
+    Ini ini = {0};
+    AfterImageParams ai;
+    SuperPauseParams sp;
+    PauseParams pp;
+
+    /* HitFallSet: `velocity = x, y` sets both fall velocities. The original read
+     * the x expression a second time and stored it as the y velocity. */
+    memset(&sc, 0, sizeof(sc));
+    key_count = 0;
+    key_set("type", "hitfallset");
+    key_set("velocity", "2, -3");
+    assert(StateCtrl_ParseParams(&ini, &sc, &owner));
+    player.gethit_fall_xvel = 0; player.gethit_fall_yvel = 0;
+    assert(run_hitfallsetCtx(&player, &sc, NULL) == 0);
+    assert(player.gethit_fall_xvel == 2.0f);
+    assert(player.gethit_fall_yvel == -3.0f);
+    StateCtrl_Free(&sc);
+    /* An omitted y now leaves gethit_fall_yvel alone. This is a deliberate
+     * change of its own: the original wrote the x value into y here too. */
+    memset(&sc, 0, sizeof(sc));
+    key_count = 0;
+    key_set("type", "hitfallset");
+    key_set("velocity", "5");
+    assert(StateCtrl_ParseParams(&ini, &sc, &owner));
+    player.gethit_fall_xvel = 0; player.gethit_fall_yvel = 7.0f;
+    assert(run_hitfallsetCtx(&player, &sc, NULL) == 0);
+    assert(player.gethit_fall_xvel == 5.0f && player.gethit_fall_yvel == 7.0f);
+    StateCtrl_Free(&sc);
+
+    /* AfterImage: palbright reaches all three channels. The original passed
+     * palbright[1] twice, so palbright[0] kept its default 30. */
+    memset(&ai, 0, sizeof(ai));
+    key_count = 0;
+    key_set("palbright", "1, 2, 3");
+    assert(AfterImage_ParseParamsCtx(&ai, &ini, &owner, "", NULL));
+    assert(ai.palbright[0].u.value.i == 1);
+    assert(ai.palbright[1].u.value.i == 2);
+    assert(ai.palbright[2].u.value.i == 3);
+    AfterImageParams_Free(&ai);
+    /* The defaults are unchanged when the key is absent. */
+    memset(&ai, 0, sizeof(ai));
+    key_count = 0;
+    assert(AfterImage_ParseParamsCtx(&ai, &ini, &owner, "", NULL));
+    assert(ai.palbright[0].u.value.i == 30);
+    assert(ai.palbright[1].u.value.i == 30);
+    assert(ai.palbright[2].u.value.i == 30);
+    AfterImageParams_Free(&ai);
+
+    /* SuperPause compiles "time" once. The original compiled it through the
+     * Pause parameters and again into sp->pause.time, counting it twice. */
+    owner.expr_count = 0;
+    memset(&sp, 0, sizeof(sp));
+    key_count = 0;
+    key_set("time", "5");
+    assert(SuperPause_ParseParamsCtx(&ini, &owner, &sp, NULL));
+    assert(owner.expr_count == 1);
+    assert(Expr_EvalInt(&player, &sp.pause.time, 0) == 5);
+    SuperPauseParams_Free(&sp);
+    /* An omitted time keeps the SuperPause default of 30 ... */
+    memset(&sp, 0, sizeof(sp));
+    key_count = 0;
+    assert(SuperPause_ParseParamsCtx(&ini, &owner, &sp, NULL));
+    assert(Expr_EvalInt(&player, &sp.pause.time, 0) == 30);
+    SuperPauseParams_Free(&sp);
+    /* ... while Pause keeps its own default of 0 and its single compile. */
+    memset(&pp, 0, sizeof(pp));
+    key_count = 0;
+    assert(Pause_ParseParamsCtx(&pp, &ini, &owner, NULL));
+    assert(Expr_EvalInt(&player, &pp.time, 0) == 0);
+    PauseParams_Free(&pp);
+    /* A malformed time is still fatal for SuperPause on the CNS path, which is
+     * what the original's second compile made of it. */
+    memset(&sp, 0, sizeof(sp));
+    key_count = 0;
+    key_set("time", "1 +");
+    assert(!SuperPause_ParseParamsCtx(&ini, &owner, &sp, NULL));
+    SuperPauseParams_Free(&sp);
+    /* A malformed *shared* Pause key stays non-fatal for SuperPause on the CNS
+     * path, and the valid time still compiles exactly once. The ZSS side of this
+     * split is tools/test_zss_kfm.inc, which rejects
+     * "SuperPause{time:$x;endcmdbuftime:unknown}". */
+    owner.expr_count = 0;
+    memset(&sp, 0, sizeof(sp));
+    key_count = 0;
+    key_set("time", "5");
+    key_set("movetime", "1 +");
+    assert(SuperPause_ParseParamsCtx(&ini, &owner, &sp, NULL));
+    assert(owner.expr_count == 1);
+    assert(Expr_EvalInt(&player, &sp.pause.time, 0) == 5);
+    SuperPauseParams_Free(&sp);
+
+    /* RemapPal: source -1 clears the table and adds nothing. The original still
+     * added -1,0 -> dest, which PalRemap_Lookup treats as a wildcard, and still
+     * warned about the destination palette. */
+    player.remap = &player.remap_own;
+    memset(&sc, 0, sizeof(sc));
+    key_count = 0;
+    key_set("type", "remappal");
+    key_set("source", "-1, 0");
+    key_set("dest", "2, 2");
+    assert(StateCtrl_ParseParams(&ini, &sc, &owner));
+    player.remap_own.count = 3;
+    remap_set_calls = 0; player_warnings_at = 0;
+    assert(run_remappalCtx(&player, &sc, NULL) == 0);
+    assert(player.remap_own.count == 0);
+    assert(remap_set_calls == 0);
+    assert(player_warnings_at == 0);
+    StateCtrl_Free(&sc);
+    /* An ordinary RemapPal still reaches PalRemap_Set. */
+    memset(&sc, 0, sizeof(sc));
+    key_count = 0;
+    key_set("type", "remappal");
+    key_set("source", "1, 1");
+    key_set("dest", "2, 2");
+    assert(StateCtrl_ParseParams(&ini, &sc, &owner));
+    remap_set_calls = 0; player_warnings_at = 0;
+    assert(run_remappalCtx(&player, &sc, NULL) == 0);
+    assert(remap_set_calls == 1);
+    StateCtrl_Free(&sc);
+
+    puts("ok: HitFallSet y velocity, AfterImage palbright, one SuperPause compile, RemapPal clear-only");
 }
 static void test_expr_allocs(void)
 {
@@ -1232,6 +1370,7 @@ int main(void)
 #else
     test_controller_parse(); test_variables(); test_clipboard();
     test_expr_allocs(); test_trigger_copy_math(); test_state_headers();
+    test_original_bug_fixes();
 #endif
     assert(g_exprStackTop == -1); check_no_allocs();
 #ifdef TEST_ZSS_CONTROLLER

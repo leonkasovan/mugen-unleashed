@@ -17,24 +17,31 @@
  * - PORTABILITY FIX: overlong type names are rejected before the 256-byte copy.
  * - Some failures leak what was allocated (Explod blocks; a
  *   ReversalDef block without a valid reversal.attr).
- * - AfterImage palbright reads its first two values into the same Expr
- *   (palbright[1]); palbright[0] keeps its default.
  * - PORTABILITY FIX: a one-value VarRandom range transfers ownership to the
  *   upper bound before resetting the lower bound; its tokens must stay alive.
  * - VarSet/VarAdd with neither value nor v/fv is accepted and sets nothing.
  * - A missing VarRangeSet value is fatal (Error_Exit).
- * - SuperPause compiles its time twice (Pause parameters, then its own).
  * - Running: the parsed Tag type (550) is fatal ("PlayerSCtrlApplyElem not
- *   recognised"); HitFallSet stores the x velocity as the y velocity too;
- *   EnvColor time -2 becomes -1 (forever) without a warning; the clipboard
- *   controllers now treat literal text and the completed buffer as data
- *   (PORTABILITY FIX: escaped percent signs used to become varargs formats);
- *   RemapPal with source -1 clears the remaps
- *   and still adds the entry -1,0 -> dest; SndPan pans without checking the
- *   stereo setting; PlaySnd evaluates volume without using it; BindToTarget
- *   evaluates its postype twice; TargetDrop removes targets while iterating;
- *   projremanim / projcancelanim below -1 only warn; the Zoom clamp warnings
- *   name every parameter "zoom.<name>".
+ *   recognised"); EnvColor time -2 becomes -1 (forever) without a warning; the
+ *   clipboard controllers now treat literal text and the completed buffer as
+ *   data (PORTABILITY FIX: escaped percent signs used to become varargs
+ *   formats); SndPan pans without checking the stereo setting; PlaySnd
+ *   evaluates volume without using it; BindToTarget evaluates its postype
+ *   twice; TargetDrop removes targets while iterating; projremanim /
+ *   projcancelanim below -1 only warn; the Zoom clamp warnings name every
+ *   parameter "zoom.<name>".
+ *
+ * DELIBERATE FIXES (these four diverge from the original on purpose; each site
+ * is marked FIX and names what the original did):
+ * - HitFallSet read the x velocity expression a second time and stored it as
+ *   the y velocity, so `velocity = x, y` ignored y.
+ * - AfterImage palbright read its first two values into the same Expr
+ *   (palbright[1]); palbright[0] kept its default.
+ * - SuperPause compiled its time twice (Pause parameters, then its own), which
+ *   counted the expression twice in CharData.expr_count.
+ * - RemapPal with source -1 cleared the remaps and still added the entry
+ *   -1,0 -> dest, which PalRemap_Lookup treats as a wildcard over every
+ *   palette: the clear was followed by a remap of all of them.
  */
 #include "mugen.h"
 #include "sprite_shader.h"
@@ -1962,7 +1969,8 @@ static int run_gamemakeanimCtx(Player *p, StateCtrl *sc, ExprEvalCtx *frame)
     return 0;
 }
 
-/* RemapPal: source -1 clears every remap (the entry is still added, with source -1,0). */
+/* RemapPal: source -1 clears every remap. Compatibility change: the original
+ * cleared and then installed a wildcard remap; this clears only. */
 static int run_remappalCtx(Player *p, StateCtrl *sc, ExprEvalCtx *frame)
 {
     PalRemapEntry entry;
@@ -1972,9 +1980,18 @@ static int run_remappalCtx(Player *p, StateCtrl *sc, ExprEvalCtx *frame)
     entry.dst_group = Expr_EvalIntCtx(p, &sc->arg[3], 1, frame);
     entry.dst_index = Expr_EvalIntCtx(p, &sc->arg[4], 1, frame);
     if (entry.src_group == -1) {
+        /* FIX (deliberate divergence): the original cleared the table and then
+         * fell through, so it still added the entry -1,0 -> dest and still
+         * warned about a destination palette that no longer had anything to do
+         * with the request. That entry is not inert: PalRemap_Lookup treats a
+         * source of -1 as a wildcard over every palette, so the original's
+         * "clear" was immediately followed by a remap of all of them. Now the
+         * clear is the whole operation; the four expressions are still
+         * evaluated first, as they always were, and that can advance the RNG. */
         memset(p->remap, 0, sizeof(PalRemap));
-        entry.src_index = 0;
-    } else if (entry.dst_group != -1 && !SpriteSet_FindPalette(p->sprites, entry.src_group, entry.src_index)) {
+        return 0;
+    }
+    if (entry.dst_group != -1 && !SpriteSet_FindPalette(p->sprites, entry.src_group, entry.src_index)) {
         Player_WarnAt(p, sc, "RemapPal player does not have a source palette %i,%i", entry.src_group, entry.src_index);
     }
     if (entry.dst_group != -1 && !SpriteSet_FindPalette(p->sprites, entry.dst_group, entry.dst_index)) {
@@ -2222,6 +2239,34 @@ static int run_taginCtx(Player *p, StateCtrl *sc, Player *partner, ExprEvalCtx *
     Player_ChangeState(v, partner);
     partner->standby = 0;
     return 5;
+}
+
+/* HitFallSet: the fall flag and the two fall velocities. */
+static int run_hitfallsetCtx(Player *p, StateCtrl *sc, ExprEvalCtx *frame)
+{
+    int v;
+    float f;
+
+    v = Expr_EvalIntCtx(p, &sc->arg[0], 0, frame);
+    if (v != -1) {
+        p->gethit_fall = v;
+    }
+    f = Expr_EvalFloatCtx(p, &sc->arg[3], frame);
+    if (f != -FLT_MAX) {
+        p->gethit_fall_xvel = f;
+    }
+    /* FIX (deliberate divergence): the original evaluated the x expression
+     * a second time and stored that result as the y velocity, so the y value of
+     * `velocity = x, y` was parsed, kept in arg[4] and never read. Read arg[4].
+     * This changes the omitted-y case too, not just the two-value one: with
+     * `velocity = x` the original still wrote x to gethit_fall_yvel, and now
+     * arg[4] keeps its -FLT_MAX parser default so the y velocity is left
+     * alone. */
+    f = Expr_EvalFloatCtx(p, &sc->arg[4], frame);
+    if (f != -FLT_MAX) {
+        p->gethit_fall_yvel = f;
+    }
+    return 0;
 }
 
 /*
@@ -2602,24 +2647,8 @@ int StateCtrl_ApplyCtx(Player *p, StateCtrl *sc, StateRunCtx *ctx, ExprEvalCtx *
     case SCTRL_PLAYERPUSH:
         p->playerpush = Expr_EvalIntCtx(p, &sc->arg[0], 1, frame) != 0;
         return 0;
-    case SCTRL_HITFALLSET: {
-        float f;
-
-        v = Expr_EvalIntCtx(p, &sc->arg[0], 0, frame);
-        if (v != -1) {
-            p->gethit_fall = v;
-        }
-        f = Expr_EvalFloatCtx(p, &sc->arg[3], frame);
-        if (f != -FLT_MAX) {
-            p->gethit_fall_xvel = f;
-        }
-        /* the original reads xvel again for yvel */
-        f = Expr_EvalFloatCtx(p, &sc->arg[3], frame);
-        if (f != -FLT_MAX) {
-            p->gethit_fall_yvel = f;
-        }
-        return 0;
-    }
+    case SCTRL_HITFALLSET:
+        return run_hitfallsetCtx(p, sc, frame);
     case SCTRL_HITVELSET:
         if (Expr_EvalIntCtx(p, &sc->arg[0], 0, frame)) {
             p->vel.x = p->gethit_xveladd + p->gethit_vel_x;
@@ -2929,8 +2958,11 @@ int AfterImage_ParseParamsCtx(AfterImageParams *ai, Ini *ini, CharData *owner, c
     }
     s = Ini_GetValuePrefixed("palbright", prefix, ini);
     if (s != NULL) {
-        /* original bug: the first two values both go to palbright[1] */
-        if (!Cns_ParseValuesCtx(s, "iii", owner, &end, ctx, &ai->palbright[1], &ai->palbright[1], &ai->palbright[2])) {
+        /* FIX (deliberate divergence): the original passed palbright[1] for the
+         * first two values, so the first was lost and palbright[0] kept its
+         * default 30. Each value now goes to its own channel; the defaults
+         * above are unchanged when the key is absent. */
+        if (!Cns_ParseValuesCtx(s, "iii", owner, &end, ctx, &ai->palbright[0], &ai->palbright[1], &ai->palbright[2])) {
             return 0;
         }
         if (*end != '\0') {
@@ -5062,14 +5094,25 @@ void HelperParams_Free(HelperParams *hp)
     Expr_Free(&hp->shadowoffset);
 }
 
-/* 0x00453290: Pause parameters. */
-int Pause_ParseParamsCtx(PauseParams *pp, Ini *ini, CharData *owner, ExprCompileCtx *ctx)
+/* 0x00453290: the Pause parameters both Pause and SuperPause read. time_default
+ * is the value used when the group has no "time" key (Pause 0, SuperPause 30).
+ * time_ok, when not NULL, reports whether a present "time" compiled: SuperPause
+ * needs it because the original compiled that key a second time in its own
+ * parser, which made an unparsable "time" fatal there while the other three
+ * keys stayed non-fatal on the CNS path. */
+static int pause_parse_paramsCtx(PauseParams *pp, Ini *ini, CharData *owner, ExprCompileCtx *ctx, int time_default, int *time_ok)
 {
     const char *s;
 
+    if (time_ok != NULL) {
+        *time_ok = 1;
+    }
     s = Ini_GetValue(ini, "time");
-    Expr_SetInt(&pp->time, 0);
+    Expr_SetInt(&pp->time, time_default);
     if (s != NULL && !parameter_compile_ctx(s, &pp->time, owner, NULL, EXPR_WANT_INT, ctx)) {
+        if (time_ok != NULL) {
+            *time_ok = 0;
+        }
         return 0;
     }
     s = Ini_GetValue(ini, "movetime");
@@ -5088,6 +5131,12 @@ int Pause_ParseParamsCtx(PauseParams *pp, Ini *ini, CharData *owner, ExprCompile
         return 0;
     }
     return 1;
+}
+
+/* 0x00453290: Pause parameters. */
+int Pause_ParseParamsCtx(PauseParams *pp, Ini *ini, CharData *owner, ExprCompileCtx *ctx)
+{
+    return pause_parse_paramsCtx(pp, ini, owner, ctx, 0, NULL);
 }
 
 /*
@@ -5132,12 +5181,18 @@ void PauseParams_Free(PauseParams *pp)
 int SuperPause_ParseParamsCtx(Ini *ini, CharData *owner, SuperPauseParams *sp, ExprCompileCtx *ctx)
 {
     const char *s;
+    int time_ok;
 
-    /* ZSS is strict; preserve the original CNS ignored return. */
-    if (!Pause_ParseParamsCtx(&sp->pause, ini, owner, ctx) && ctx!=NULL) return 0;
-    s = Ini_GetValue(ini, "time");
-    Expr_SetInt(&sp->pause.time, 30);
-    if (s != NULL && !parameter_compile_ctx(s, &sp->pause.time, owner, NULL, EXPR_WANT_INT, ctx)) {
+    /* FIX (deliberate divergence): the original compiled "time" twice - once
+     * through the Pause parameters and again into sp->pause.time - so the same
+     * key counted twice in CharData.expr_count (logged by Char_Load and part of
+     * the rollback setup key) and the first compile's work was thrown away.
+     * One compile now, with the SuperPause default of 30. The original's second
+     * compile also made an unparsable "time" fatal for SuperPause while the
+     * other Pause keys stay non-fatal on the CNS path; time_ok keeps exactly
+     * that outcome. ZSS stays strict about all four, as before. */
+    if (!pause_parse_paramsCtx(&sp->pause, ini, owner, ctx, 30, &time_ok) &&
+        (ctx != NULL || !time_ok)) {
         return 0;
     }
     Expr_SetInt(&sp->anim, 100);
