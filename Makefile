@@ -37,6 +37,9 @@
 #   make validate     build tools/validate, the asset-path checker (see below);
 #                     it has its own section with the cross-compile line
 #   make sffcli       build the standalone SFF inspector, PNG exporter and optimizer
+#   make motifedit    build the standalone motif (system.def) editor
+#   make motifpreview build the throwaway-tree motif preview runner
+#   make motifui     build the local browser UI (needs motifedit + motifpreview)
 #   make sndcli       build the standalone SND converter (requires libsndfile)
 #
 # The window icon comes from res/icons/*.ico (see "the window icon" below).
@@ -1374,9 +1377,68 @@ validate-run: $(VALIDATE_BIN)
 	}
 	@cd '$(VALIDATE_DIR)' && '$(abspath $(VALIDATE_BIN))' $(VALIDATE_ARGS)
 
-.PHONY: validate validate-run
+.PHONY: validate validate-run motifedit motifpreview motifui
 
-# --- Standalone SFF inspection, PNG export and repacking ----------------------
+# --- Motif editor (Windows only) ----------------------------------------------
+# A screen pack's system.def editor: surgical INI edits, a throwaway-tree preview
+# runner, and a local browser UI for the three select screens.
+#
+# Windows only, and guarded as such: these tools drive Win32 process and socket
+# calls, are tested only there, and their sources refuse to compile elsewhere
+# (#error). On a non-Windows target the names below are still valid make targets
+# but explain themselves and stop, so a mistyped invocation says why rather than
+# failing with a missing-file error.
+#
+# Motifedit edits only the bytes of the value it is told to set (a one-value
+# tweak stays a one-line diff, comments and line endings intact); motifpreview
+# stages ONLY system.def into a copy of the game tree under build/tmp, so an
+# experiment never rewrites the install; motifui binds 127.0.0.1 with a per-run
+# token. Tests are tools\test_motif*.ps1 (PowerShell), run by
+# `make check-motif` or by hand.
+ifeq ($(MUGEN_FAMILY),win32)
+
+MOTIFEDIT_BIN := $(BUILD)/motifedit.exe
+MOTIFPREVIEW_BIN := $(BUILD)/motifpreview.exe
+MOTIFUI_PAGE_H := $(BUILD)/motifui_page.h
+MOTIFUI_BIN := $(BUILD)/motifui.exe
+
+$(MOTIFEDIT_BIN): tools/motifedit.c Makefile
+	@echo "  CC      $@"
+	$(Q)mkdir -p "$(dir $@)"
+	$(Q)$(CC) $(ARCHFLAGS) -std=c11 $(OPT) -Wall -Wextra -o "$@" tools/motifedit.c
+
+$(MOTIFPREVIEW_BIN): tools/motifpreview.c Makefile
+	@echo "  CC      $@"
+	$(Q)mkdir -p "$(dir $@)"
+	$(Q)$(CC) $(ARCHFLAGS) -std=c11 $(OPT) -Wall -Wextra -o "$@" tools/motifpreview.c
+
+# The page is embedded so the helper works from any working directory and cannot
+# be pointed at a different page by a stray file.
+$(MOTIFUI_PAGE_H): tools/motifui.html tools/embed_motifui.ps1 Makefile
+	$(Q)powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/embed_motifui.ps1 \
+	    -InputHtml tools/motifui.html -OutputHeader "$@"
+
+$(MOTIFUI_BIN): tools/motifui.c $(MOTIFUI_PAGE_H) Makefile
+	@echo "  CC      $@"
+	$(Q)mkdir -p "$(dir $@)"
+	$(Q)$(CC) $(ARCHFLAGS) -std=c11 $(OPT) -Wall -Wextra -I"$(dir $(MOTIFUI_PAGE_H))" \
+	    -o "$@" tools/motifui.c -lws2_32
+
+motifedit: $(MOTIFEDIT_BIN)
+motifpreview: $(MOTIFPREVIEW_BIN)
+motifui: $(MOTIFUI_BIN)
+
+else
+
+motifedit motifpreview motifui:
+	@echo "error: the motif editor is Windows only (this build targets $(MUGEN_TARGET))."
+	@echo "       The tools refuse to compile elsewhere by design; see the motif"
+	@echo "       editor section of the Makefile."
+	@exit 1
+
+endif
+
+# --- Standalone SFF inspection, PNG export and repacking ----------------------# --- Standalone SFF inspection, PNG export and repacking ----------------------
 SFFCLI_BIN := $(BUILD)/sffcli$(if $(filter win32,$(MUGEN_FAMILY)),.exe)
 
 $(SFFCLI_BIN): tools/sffcli.c third_party/lz4/lz4.c Makefile
@@ -1476,6 +1538,23 @@ check-explods-count:
 	@sh tools/test_explods_count.sh
 
 .PHONY: check-explods-count
+
+# The motif editor is the one addition that writes a screen pack's files, so it
+# has a gate: tools\test_motif_editor.ps1 runs the three tool harnesses and the
+# end-to-end checks in PowerShell (Windows only, matching the feature).
+#
+#   make check-motif
+# The engine paths are passed when those binaries exist, so the debug-error
+# assertions run as part of the gate instead of being skipped. A missing debug
+# build only skips those checks; it never fails the target.
+check-motif:
+	@$(if $(filter win32,$(MUGEN_FAMILY)),\
+	  powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/test_motif_editor.ps1 \
+	    $(if $(wildcard $(BUILD)/mugen-win32-debug.exe),-EngineExe "$(BUILD)/mugen-win32-debug.exe") \
+	    $(if $(wildcard $(BUILD)/mugen-win32.exe),-ReleaseExe "$(BUILD)/mugen-win32.exe"),\
+	  $(error the motif editor is Windows only))
+
+.PHONY: check-motif
 
 # --- toolchain and dependency checks ----------------------------------------
 # The two platforms need different things, and these targets say which is

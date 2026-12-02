@@ -42,7 +42,17 @@ void CmdLine_Help(void)
             MUGEN_VERSION_MAJOR, MUGEN_VERSION_MINOR, MUGEN_VERSION_PATCH,
             MUGEN_BUILD_YEAR, MUGEN_BUILD_MONTH, MUGEN_BUILD_DAY, MUGEN_BUILD_YEAR);
     strcat(text, cmdline_usage);
+#ifdef MUGEN_DEBUG
+    /*
+     * Port addition (debug builds only): an invalid option is an error too, and
+     * the dialog below blocks until OK. Log the same text instead so a scripted
+     * run can read the usage from mugen.log and finish. Log_Init has already run
+     * by the time the command line is parsed (src/main.c), so this is not lost.
+     */
+    Log_Printf("\nUsage dialog skipped (debug build):\n%s\n", text);
+#else
     Error_ShowDialog(text, "M.U.G.E.N Command line options");
+#endif
     exit(0);
 }
 

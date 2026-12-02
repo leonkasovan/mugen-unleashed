@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MUGEN motif editor</title>
+<!--
+  The UI for tools/motifedit.c: one screen pack's system.def, broken down by
+  screen (main menu, character select, stage select), each key shown with the
+  value the engine would read and the loader's default.
+
+  Everything that touches a file goes through the local helper (tools/motifui.c)
+  and never through this page: the page has no file access of its own, the
+  helper binds to 127.0.0.1, and each session carries a token the helper prints
+  at start-up. That keeps a stray page in another tab from driving edits.
+-->
+<style>
+  :root {
+    --bg: #14161a;
+    --panel: #1c1f26;
+    --line: #2c313b;
+    --text: #e6e8ec;
+    --muted: #9aa3b2;
+    --accent: #4ea1ff;
+    --ok: #46c46b;
+    --warn: #e0a83c;
+    --err: #e0605a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+    padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  header h1 { font-size: 15px; margin: 0; letter-spacing: .04em; text-transform: uppercase; }
+  header .path { color: var(--muted); font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
+  nav { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid var(--line); }
+  nav button {
+    background: none; border: 1px solid transparent; border-bottom: none;
+    color: var(--muted); padding: 8px 14px; cursor: pointer; font: inherit;
+    border-radius: 6px 6px 0 0;
+  }
+  nav button[aria-selected="true"] {
+    color: var(--text); background: var(--bg); border-color: var(--line);
+  }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; padding: 20px; }
+  table { width: 100%; border-collapse: collapse; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  td.key { white-space: nowrap; }
+  td.key .def { color: var(--muted); font-size: 11px; display: block; }
+  input[type="text"] {
+    width: 100%; background: #0f1115; color: var(--text);
+    border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px;
+    font: inherit; font-family: inherit;
+  }
+  input[type="text"]:focus { outline: none; border-color: var(--accent); }
+  tr.modified input[type="text"] { border-color: var(--warn); }
+  .badge { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.absent { color: var(--warn); border-color: var(--warn); }
+  aside { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 14px; height: fit-content; position: sticky; top: 20px; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 10px; }
+  aside .actions { display: flex; flex-direction: column; gap: 8px; }
+  button.primary, button.secondary {
+    font: inherit; padding: 8px 12px; border-radius: 6px; cursor: pointer; border: 1px solid var(--line);
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #08131f; font-weight: 600; }
+  button.secondary { background: #0f1115; color: var(--text); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  pre.diff { max-height: 220px; overflow: auto; font-size: 12px; background: #0f1115; border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin: 10px 0 0; white-space: pre-wrap; }
+  pre.diff .add { color: var(--ok); }
+  pre.diff .del { color: var(--err); }
+  #status { min-height: 20px; font-size: 12px; margin-top: 10px; }
+  #status.ok { color: var(--ok); }
+  #status.err { color: var(--err); }
+  #status.warn { color: var(--warn); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .stage-note { background: #0f1115; border: 1px solid var(--line); border-radius: 6px; padding: 10px; margin-bottom: 12px; font-size: 12px; color: var(--muted); }
+  .stage-note strong { color: var(--text); }
+  .preview-sample { font-family: ui-monospace, Consolas, monospace; color: var(--text); background: #0f1115; padding: 6px 8px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Motif editor</h1>
+  <span class="path" id="file-path">—</span>
+  <span class="badge" id="file-state">not loaded</span>
+</header>
+
+<nav role="tablist" id="tabs">
+  <button role="tab" data-screen="main" aria-selected="true">Main menu</button>
+  <button role="tab" data-screen="charselect" aria-selected="false">Character select</button>
+  <button role="tab" data-screen="stageselect" aria-selected="false">Stage select</button>
+</nav>
+
+<main>
+  <section id="pane">
+    <p class="hint" id="pane-hint"></p>
+    <table id="keys">
+      <thead><tr><th style="width:34%">Key</th><th>Value</th><th style="width:22%">Loader default</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <aside>
+    <h2>Apply</h2>
+    <div class="actions">
+      <button class="secondary" id="btn-review">Review changes</button>
+      <button class="primary" id="btn-apply" disabled>Apply to system.def</button>
+      <button class="secondary" id="btn-preview" disabled>Preview in engine</button>
+    </div>
+    <pre class="diff" id="diff" hidden></pre>
+    <div id="status"></div>
+    <p class="hint">
+      Apply rewrites only the lines that changed, keeps comments and line
+      endings, and leaves a <code>.motifedit.bak</code>. Preview runs the engine
+      against a throwaway copy of the game folder, so your install is not touched.
+    </p>
+  </aside>
+</main>
+
+<script>
+"use strict";
+
+/*
+ * The helper prints its URL with a token at start-up; the page is opened with
+ * ?token=.... Any write without the token is refused by the helper, so this
+ * value is the whole authorisation story. It is kept out of localStorage on
+ * purpose: a stale tab should not be able to drive a later session.
+ */
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+let STATE = { schema: [], screen: "main", edits: new Map(), sha: "", path: "" };
+
+/* A key is only unique inside its group, so both are needed to address one. */
+const editId = (group, key) => group + "\u0000" + key;
+function changesArray() {
+  return [...STATE.edits.values()];
+}
+
+const $ = (sel) => document.querySelector(sel);
+const tbody = $("#keys tbody");
+
+function setStatus(msg, kind) {
+  const el = $("#status");
+  el.textContent = msg;
+  el.className = kind || "";
+}
+
+async function api(path_, init) {
+  const headers = Object.assign({ "X-Motif-Token": TOKEN }, (init && init.headers) || {});
+  const res = await fetch(path_, Object.assign({}, init, { headers }));
+  const text = await res.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch (_) { body = { error: text }; }
+  if (!res.ok) {
+    const err = new Error((body && body.error) || res.statusText);
+    err.status = res.status;
+    err.body = body;
+    throw err;
+  }
+  return body;
+}
+
+/* ---------------------------------------------------------------- rendering */
+
+function currentScreen() {
+  return STATE.schema.find((s) => s.screen === STATE.screen);
+}
+
+function render() {
+  const screen = currentScreen();
+  tbody.textContent = "";
+
+  if (!screen || screen.keys.length === 0) {
+    $("#pane-hint").textContent =
+      "This motif has no group for this screen, so there is nothing to edit here.";
+    return;
+  }
+
+  if (STATE.screen === "stageselect") {
+    /*
+     * Say plainly what is and is not configurable. The engine formats this
+     * label itself (src/select.c:1535), so a pack author looking for a "Stage:"
+     * prefix setting has to be told it does not exist.
+     */
+    $("#pane-hint").innerHTML =
+      '<span class="stage-note">The stage label is drawn by the engine, not read from the motif:' +
+      ' <span class="preview-sample">Stage 3: name</span> or ' +
+      '<span class="preview-sample">Stage: Random</span>. Only its position, fonts and sounds' +
+      ' are configurable. <strong>stage.pos</strong> moves the whole label.</span>';
+  } else {
+    $("#pane-hint").textContent = "";
+  }
+
+  for (const k of screen.keys) {
+    const tr = document.createElement("tr");
+    tr.dataset.key = k.key;
+    const id = editId(k.group, k.key);
+    const edited = STATE.edits.get(id);
+
+    const tdKey = document.createElement("td");
+    tdKey.className = "key";
+    tdKey.textContent = k.key;
+    if (!k.present) {
+      const b = document.createElement("span");
+      b.className = "badge absent";
+      b.textContent = "not set";
+      tdKey.appendChild(document.createTextNode(" "));
+      tdKey.appendChild(b);
+    }
+    if (k.default) {
+      const d = document.createElement("span");
+      d.className = "def";
+      d.textContent = "default " + k.default;
+      tdKey.appendChild(d);
+    }
+
+    const tdVal = document.createElement("td");
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = edited !== undefined ? edited : (k.value || "");
+    input.placeholder = k.present ? "" : "(absent — leave blank to keep it that way)";
+    input.dataset.original = k.value || "";
+    input.addEventListener("input", () => {
+      const orig = input.dataset.original;
+      if (input.value === orig) {
+        STATE.edits.delete(id);
+        tr.classList.remove("modified");
+      } else {
+        /*
+         * The server needs the group as well as the key: the same key name can
+         * appear under two screens, and a request has to name exactly one line.
+         */
+        STATE.edits.set(id, { group: k.group, key: k.key, value: input.value });
+        tr.classList.add("modified");
+      }
+      updateButtons();
+    });
+    if (edited !== undefined) tr.classList.add("modified");
+    tdVal.appendChild(input);
+
+    const tdDef = document.createElement("td");
+    tdDef.style.color = "var(--muted)";
+    tdDef.textContent = k.default || "—";
+
+    tr.append(tdKey, tdVal, tdDef);
+    tbody.appendChild(tr);
+  }
+  updateButtons();
+}
+
+function updateButtons() {
+  const n = STATE.edits.size;
+  $("#btn-review").disabled = n === 0;
+  $("#btn-apply").disabled = n === 0;
+  $("#btn-preview").disabled = STATE.path === "";
+  $("#file-state").textContent = n === 0 ? "loaded" : n + " unsaved change" + (n === 1 ? "" : "s");
+}
+
+/* ------------------------------------------------------------------- actions */
+
+async function load() {
+  try {
+    const data = await api("/api/motif");
+    STATE.schema = data.schema;
+    STATE.sha = data.sha256;
+    STATE.path = data.path;
+    STATE.edits.clear();
+    $("#file-path").textContent = data.path;
+    render();
+    setStatus("");
+  } catch (e) {
+    setStatus("Could not read the motif: " + e.message, "err");
+  }
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+async function review() {
+  const changes = changesArray();
+  if (changes.length === 0) return;
+  try {
+    const res = await api("/api/review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ changes })
+    });
+    const pre = $("#diff");
+    pre.hidden = false;
+    pre.innerHTML = res.diff
+      .map((line) => {
+        const cls = line.kind === "add" ? "add" : line.kind === "del" ? "del" : "";
+        return `<span class="${cls}">${escapeHtml(line.text)}</span>`;
+      })
+      .join("\n");
+    setStatus(res.diff.length + " line(s) would change.", "warn");
+  } catch (e) {
+    setStatus("Review failed: " + e.message, "err");
+  }
+}
+
+async function apply() {
+  const changes = changesArray();
+  if (changes.length === 0) return;
+  try {
+    const res = await api("/api/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ changes, sha256: STATE.sha })
+    });
+    STATE.edits.clear();
+    setStatus("Saved " + res.written + " change(s) to " + res.path + " (backup: " + res.backup + ")", "ok");
+    await load();
+  } catch (e) {
+    if (e.status === 409) {
+      setStatus("The file changed on disk since it was opened. Reload before applying.", "err");
+    } else {
+      setStatus("Apply failed: " + e.message, "err");
+    }
+  }
+}
+
+async function preview() {
+  try {
+    setStatus("Staging a copy and starting the engine…", "warn");
+    const res = await api("/api/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ changes: changesArray(), sha256: STATE.sha })
+    });
+    setStatus("Engine started with the edited copy staged from " + res.staged, "ok");
+  } catch (e) {
+    setStatus("Preview failed: " + e.message, "err");
+  }
+}
+
+/* -------------------------------------------------------------------- wiring */
+
+$("#tabs").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[role=tab]");
+  if (!btn) return;
+  for (const b of $("#tabs").querySelectorAll("button")) {
+    b.setAttribute("aria-selected", String(b === btn));
+  }
+  STATE.screen = btn.dataset.screen;
+  render();
+});
+
+$("#btn-review").addEventListener("click", review);
+$("#btn-apply").addEventListener("click", apply);
+$("#btn-preview").addEventListener("click", preview);
+
+load();
+</script>
+</body>
+</html>

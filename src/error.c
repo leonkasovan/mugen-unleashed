@@ -137,7 +137,24 @@ void Error_Exit(void)
         (void)chdir_result;
     }
     text[sizeof(text) - 1] = '\0';
+#ifdef MUGEN_DEBUG
+    /*
+     * Port addition (debug builds only): skip the modal error dialog and rely on
+     * mugen.log.
+     *
+     * The original Error_ShowDialog opens a RichEdit dialog and blocks until OK
+     * is pressed. A debug build is the one that runs under a harness, a batch
+     * script or a scripted repro, and there is nobody to click OK: the process
+     * hung forever on any start-up error instead of finishing with a status and
+     * a log. The message below is the same text the dialog would show, and the
+     * Log_Printf that follows already writes it to mugen.log, so nothing is
+     * lost -- only the blocking presentation is gone. Release builds keep the
+     * original dialog.
+     */
+    Log_Printf("Error dialog skipped (debug build); see mugen.log.\n");
+#else
     Error_ShowDialog(text, "M.U.G.E.N Error");
+#endif
     Log_Printf("\n%s", text);
     Log_Printf("Exit with an error.\n");
     if (g_log != NULL) {
