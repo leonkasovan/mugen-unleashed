@@ -73,9 +73,21 @@ size_t Stream_Read(void *buf, size_t size, size_t count, Stream *s)
         return n;
     }
     if (Stream_IsMemory(s)) {
-        size_t total = size * count;
-        if (s->pos + total > s->end) {
-            size_t avail = (size_t)(s->end - s->pos);
+        size_t total;
+        size_t avail;
+
+        if (size == 0 || count == 0) {
+            return 0;
+        }
+        /* Port fix: a request that overflows size * count used to wrap to a
+         * small total and copy that many bytes while reporting `count`. */
+        if (count > (size_t)-1 / size) {
+            g_streamError = STREAM_ERR_READ;
+            return 0;
+        }
+        total = size * count;
+        avail = (size_t)(s->end - s->pos);
+        if (total > avail) {
             memcpy(buf, s->pos, avail);
             s->pos += avail;
             s->eof = 1;
@@ -137,6 +149,13 @@ Stream *Stream_OpenMemory(void *data, int size)
     return s;
 }
 
+/*
+ * Port addition: the largest zip entry the engine will inflate. Sprite and
+ * sound banks of real packs are far below this; the limit only stops a
+ * central directory from asking for an unbounded allocation.
+ */
+#define STREAM_ZIP_MAX_ENTRY (256u * 1024u * 1024u)
+
 /* 0x00466CE0: inflates the zip entry name into a new buffer. */
 int Stream_ZipLoad(Stream *s, const char *name)
 {
@@ -146,21 +165,72 @@ int Stream_ZipLoad(Stream *s, const char *name)
         g_streamError = STREAM_ERR_TYPE;
         return 0;
     }
+    /* Port fix: a previous entry (possibly a failed one) must not stay open
+     * while another is opened on the same archive. */
+    {
+        int had_entry = s->owns_buf != 0 || s->begin != NULL;
+        if (had_entry) {
+            Stream_ZipUnload(s);
+        }
+    }
     if (unzLocateFile(s->zip, name, 0) == UNZ_OK &&
         unzOpenCurrentFile(s->zip) == UNZ_OK &&
         unzGetCurrentFileInfo(s->zip, &info, NULL, 0, NULL, 0, NULL, 0) == UNZ_OK) {
-        unsigned char *buf = Mem_Calloc(1, info.uncompressed_size);
+        unsigned char *buf;
+        size_t size;
+        size_t got = 0;
+        int ok = 0;
+
+        /*
+         * Port fix. An entry's declared size is attacker-controlled (a ZIP
+         * central directory), so it is capped before allocation and a failed
+         * allocation is reported instead of being used. The data is read
+         * into a local buffer, must arrive in full, and only then is it
+         * published to the stream: a failed load now always leaves the
+         * stream in its previous (unloaded) state.
+         */
+        if (info.uncompressed_size > STREAM_ZIP_MAX_ENTRY) {
+            unzCloseCurrentFile(s->zip);
+            g_streamError = STREAM_ERR_ZIP;
+            return 0;
+        }
+        size = (size_t)info.uncompressed_size;
+        buf = Mem_Calloc(1, size + 1);
+        if (buf == NULL) {
+            unzCloseCurrentFile(s->zip);
+            g_streamError = STREAM_ERR_NOMEM;
+            return 0;
+        }
+        while (!unzeof(s->zip)) {
+            int n;
+            if (size - got > (size_t)INT_MAX) {
+                break;
+            }
+            n = unzReadCurrentFile(s->zip, buf + got, (unsigned int)(size - got));
+            if (n < 0) {
+                break;
+            }
+            got += (size_t)n;
+            if (n == 0 || got == size) {
+                break;
+            }
+        }
+        if (got == size) {
+            /* unzCloseCurrentFile returns UNZ_CRCERROR for a corrupt entry. */
+            ok = unzCloseCurrentFile(s->zip) == UNZ_OK;
+        } else {
+            unzCloseCurrentFile(s->zip);
+        }
+        if (!ok) {
+            free(buf);
+            g_streamError = STREAM_ERR_ZIP;
+            return 0;
+        }
         s->pos = buf;
         s->begin = buf;
         s->owns_buf = 1;
-        s->end = buf + info.uncompressed_size;
-        while (!unzeof(s->zip)) {
-            if (unzReadCurrentFile(s->zip, s->begin, info.uncompressed_size) < 0) {
-                unzCloseCurrentFile(s->zip);
-                g_streamError = STREAM_ERR_ZIP;
-                return 0;
-            }
-        }
+        s->buf_alloc = STREAM_ALLOC_MALLOC;
+        s->end = buf + size;
         s->eof = 0;
         return 1;
     }
@@ -194,8 +264,14 @@ void Stream_FreeBuffer(Stream *s)
 /* 0x00466DB0: returns 1 when the zip entry closed cleanly (CRC ok). */
 int Stream_ZipUnload(Stream *s)
 {
-    int ok = unzCloseCurrentFile(s->zip) == UNZ_OK;
+    int ok = 1;
 
+    /* Port fix: only close an entry that is open. The original called
+     * unzCloseCurrentFile unconditionally, which reports UNZ_PARAMERROR on a
+     * stream that never loaded an entry. */
+    if (s->zip != NULL) {
+        ok = unzCloseCurrentFile(s->zip) == UNZ_OK;
+    }
     Stream_FreeBuffer(s);
     return ok;
 }
@@ -215,6 +291,13 @@ Stream *Stream_OpenZip(const char *zip_path, const char *name)
         g_streamError = STREAM_ERR_OPEN;
     } else if (Stream_ZipLoad(s, name)) {
         return s;
+    }
+    /* Port fix: the archive and any buffer left by a failed load are
+     * released with the wrapper (the original freed only the wrapper). The
+     * entry is already closed by the failed Stream_ZipLoad. */
+    Stream_FreeBuffer(s);
+    if (s->zip != NULL) {
+        unzClose(s->zip);
     }
     free(s);
     return NULL;
@@ -247,7 +330,6 @@ int Stream_Close(Stream *s)
 int Stream_Seek(Stream *s, long offset, int origin)
 {
     unsigned char *base;
-    unsigned char *target;
 
     if (s->type == STREAM_FILE) {
         int r = fseek(s->fp, offset, origin);
@@ -271,13 +353,35 @@ int Stream_Seek(Stream *s, long offset, int origin)
         g_streamError = STREAM_ERR_TYPE;
         return 1;
     }
-    target = base + offset;
-    if (target >= s->begin && target <= s->end) {
-        s->pos = target;
+    /*
+     * Port fix: validate in integer arithmetic first. The original formed
+     * base + offset (or base - offset for a negative SEEK_CUR) and only then
+     * compared it with the buffer, which computes an out-of-range pointer --
+     * undefined behaviour even when the result is discarded.
+     */
+    {
+        size_t from_begin = (size_t)(base - s->begin);
+        size_t extent = (size_t)(s->end - s->begin);
+        size_t position;
+
+        if (offset >= 0) {
+            size_t step = (size_t)offset;
+            if (step > extent || from_begin > extent - step) {
+                g_streamError = STREAM_ERR_SEEK;
+                return 1;
+            }
+            position = from_begin + step;
+        } else {
+            size_t step = (size_t)(-(offset + 1)) + 1;
+            if (step > from_begin) {
+                g_streamError = STREAM_ERR_SEEK;
+                return 1;
+            }
+            position = from_begin - step;
+        }
+        s->pos = s->begin + position;
         return 0;
     }
-    g_streamError = STREAM_ERR_SEEK;
-    return 1;
 }
 
 /* 0x00466FF0 */

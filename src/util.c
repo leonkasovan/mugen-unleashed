@@ -194,6 +194,29 @@ void Path_Split(const char *path, char *dir, char *file)
     }
 }
 
+/*
+ * Port addition: reports the first path that Path_JoinChecked had to truncate.
+ *
+ * Truncating is the legacy behaviour and the load continues, but a DEF whose
+ * path does not fit resolves to a *different* file than the one it names, and
+ * that used to happen with no trace. One line per process is enough to explain
+ * a "missing sprite"/"can't open" message without flooding the log from a hot
+ * path; the flag lives here rather than in the header so every translation
+ * unit shares it.
+ */
+void Path_JoinTruncationWarn(const char *path, size_t cap)
+{
+    static int reported;
+
+    if (reported != 0) {
+        return;
+    }
+    reported = 1;
+    Log_Printf("Warning: a file path is longer than the %lu-byte buffer; "
+               "using the truncated form \"%s\"\n",
+               (unsigned long)cap, path != NULL ? path : "");
+}
+
 /* 0x00461700: out = dir + "/" + file, unless file is already absolute. */
 void Path_Join(const char *file, const char *dir, char *out)
 {

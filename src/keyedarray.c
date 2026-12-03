@@ -183,12 +183,11 @@ int KeyedArray_FreeSlot(KeyedArray *list)
  * cache is searched from the most recent entry; on a cache miss the result
  * (even -1) is added to it.
  *
- * The linear search stores the keys in the slot after last as a sentinel
- * (the key fields of that slot change). When there are holes between first
- * and last the sentinel is not enough, since unused slots are skipped and
- * the slot after last is unused: a missing key makes the search run past
- * the slot table until it meets a matching "used" slot in memory, as in the
- * original.
+ * The dense search stores the keys in the slot after last as a sentinel
+ * (the key fields of that slot change). The sparse search (holes between
+ * first and last) is bounded by last instead: the original's sentinel could
+ * not terminate it, because the slot after last is unused and the search
+ * skipped unused slots, so it ran past the table on a miss.
  */
 int KeyedArray_Find(KeyedArray *list, int key1, int key2)
 {
@@ -213,16 +212,22 @@ int KeyedArray_Find(KeyedArray *list, int key1, int key2)
 
     slots = list->slots;
     i = list->first - 1;
-    slots[last + 1].key1 = key1;
-    slots[last + 1].key2 = key2;
     if (last - list->first + 1 == list->count) {
+        /* Dense: the sentinel in the slot after last ends a miss. */
+        slots[last + 1].key1 = key1;
+        slots[last + 1].key2 = key2;
         do {
             i++;
         } while (slots[i].key1 != key1 || slots[i].key2 != key2);
     } else {
+        /*
+         * Sparse: the slot after last is unused, so a sentinel written there
+         * cannot match the "used" test and a miss used to run past the slot
+         * table into unrelated memory. The scan is bounded by last instead.
+         */
         do {
             i++;
-        } while (slots[i].key1 != key1 || slots[i].key2 != key2 || !slots[i].used);
+        } while (i <= last && (!slots[i].used || slots[i].key1 != key1 || slots[i].key2 != key2));
     }
     if (i > last) {
         i = -1;
@@ -247,6 +252,45 @@ void *KeyedArray_Get(KeyedArray *list, int key1, int key2)
         return NULL;
     }
     return list->data + list->elem_size * index;
+}
+
+/*
+ * Port addition: caller-owned iteration over the used slots.
+ *
+ * KeyedArray_First/Next keep the cursor in the list itself, so any nested
+ * lookup that iterates the same list (KeyedArray_First, or Targets_Count
+ * evaluated from a parameter expression) moves the outer loop's position and
+ * silently skips the remaining elements. These take the position by pointer
+ * instead, so a nested iteration cannot disturb an outer one. Returns NULL
+ * when pos is out of range or the list is empty.
+ */
+void *KeyedArray_FirstAt(KeyedArray *list, int *pos)
+{
+    if (list == NULL || pos == NULL || list->count == 0) {
+        return NULL;
+    }
+    *pos = list->first;
+    return list->data + list->elem_size * list->first;
+}
+
+/* Port addition: the next used slot after *pos, or NULL after last. */
+void *KeyedArray_NextAt(KeyedArray *list, int *pos)
+{
+    int i;
+
+    if (list == NULL || pos == NULL || *pos >= list->last) {
+        return NULL;
+    }
+    i = *pos;
+    do {
+        i++;
+    } while (i <= list->last && !list->slots[i].used);
+    if (i > list->last) {
+        *pos = i;
+        return NULL;
+    }
+    *pos = i;
+    return list->data + list->elem_size * i;
 }
 
 /* 0x00466990: starts an iteration: the element in the first used slot, or NULL. */

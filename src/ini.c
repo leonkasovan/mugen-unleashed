@@ -9,6 +9,8 @@
 #include "mugen.h"
 
 #define INI_READ_SIZE 0x4000
+/* Stored after the last line; Ini_SelectGroup stops at it. */
+#define INI_END_MARKER "[TPEnd]"
 
 static int Ini_IsBlank(char c)
 {
@@ -147,6 +149,8 @@ Ini *Ini_Parse(Stream *s, int mode)
     char *out;
     int *refs;
     Ini *ini;
+    size_t text_cap = 0;
+    size_t text_used = 0;
 
     if (s == NULL) {
         return NULL;
@@ -159,13 +163,17 @@ Ini *Ini_Parse(Stream *s, int mode)
     refs = Mem_Calloc(1, sizeof(int));
     ini->refs = refs;
     if (refs == NULL) {
-        return NULL;    /* leaks ini, as the original */
+        /* Port fix: the original leaked ini here. */
+        free(ini);
+        return NULL;
     }
     *refs = 1;
     if (keep_src) {
         src = Mem_Calloc(1, sizeof(IniSource));
         ini->src = src;
         if (src == NULL) {
+            /* Port fix: the original leaked ini and its refs here. */
+            Ini_Free(ini);
             return NULL;
         }
         if (keep_raw) {
@@ -180,7 +188,25 @@ Ini *Ini_Parse(Stream *s, int mode)
         }
     }
     ini->text_size = Stream_GetSize(s);
-    ini->text = Mem_Calloc(1, ini->text_size + 0x10);
+    if (ini->text_size < 0) {
+        goto fail;
+    }
+    /*
+     * Port fix: size the line text from the source length plus one NUL per
+     * source byte (a file of empty lines is all fragments) and the end
+     * marker. The original reserved 0x10 bytes only, on the assumption that
+     * each terminator reused a byte already counted; Stream_Gets can hand
+     * back a fragment of a physical line without a terminator, so that
+     * assumption did not hold. The append loop below still bounds-checks
+     * every line, so even a stream longer than its reported size is safe.
+     */
+    if ((size_t)ini->text_size > SIZE_MAX / 2 - sizeof(INI_END_MARKER) - 1) {
+        g_outOfMemory = 1;
+        goto fail;
+    }
+    text_cap = (size_t)ini->text_size * 2 + sizeof(INI_END_MARKER);
+    text_used = 0;
+    ini->text = Mem_Calloc(1, text_cap);
     if (ini->text == NULL) {
         goto fail;
     }
@@ -287,7 +313,22 @@ Ini *Ini_Parse(Stream *s, int mode)
         line = buf + first;
 
         if (*line != '\0') {
-            strcpy(out, line);
+            size_t line_len = strlen(line);
+
+            /*
+             * Bound every append (see the capacity note above). The reserve
+             * keeps room for the end marker, so running out here means the
+             * stream produced more text than its reported size allowed for;
+             * parsing stops with what was read rather than writing past the
+             * buffer. This module stays free of the log module so the
+             * standalone parser harnesses can link it on their own.
+             */
+            if (text_used >= text_cap ||
+                line_len + 1 > text_cap - text_used - sizeof(INI_END_MARKER)) {
+                goto done;
+            }
+            memcpy(out, line, line_len + 1);
+            text_used += line_len + 1;
             if (keep_src) {
                 src->line_map[ini->line_count] = src->src_count - 1;
             }
@@ -324,12 +365,13 @@ Ini *Ini_Parse(Stream *s, int mode)
                     ini->group_lines = grown;
                 }
             }
-            out += strlen(line) + 1;
+            out += line_len + 1;
         }
     } while (Stream_Gets(s, buf, INI_READ_SIZE) != NULL);
 
 done:
-    memcpy(out, "[TPEnd]", 8);
+    /* out points just past the last stored byte, inside the reserved tail. */
+    memcpy(out, INI_END_MARKER, sizeof(INI_END_MARKER));
     ini->lang[0] = g_iniLang[0];
     ini->lang[1] = g_iniLang[1];
     ini->lang[2] = g_iniLang[2];

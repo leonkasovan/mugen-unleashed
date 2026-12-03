@@ -47,4 +47,14 @@ MUGEN_ASSERT_OFFSET(KeyedArray, cache, 0x2C);
 MUGEN_ASSERT_OFFSET(KeyedArray, cache_size, 0xEC);
 MUGEN_ASSERT_SIZE(KeyedArray, 0xF4);
 
+/*
+ * Port additions: caller-owned iteration (see keyedarray.c). The cursor is
+ * the caller's int, so a nested iteration over the same array -- a lookup
+ * that calls KeyedArray_First, or a trigger evaluated from a parameter --
+ * cannot move an outer loop's position. KeyedArray_First/Next keep their
+ * original in-list cursor for code that relies on it.
+ */
+void *KeyedArray_FirstAt(KeyedArray *list, int *pos);
+void *KeyedArray_NextAt(KeyedArray *list, int *pos);
+
 #endif /* MUGEN_KEYEDARRAY_H */
