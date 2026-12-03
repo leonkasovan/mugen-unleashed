@@ -1527,7 +1527,7 @@ int Con_CmdLuaExec(CmdTable *ctx, char *name, char *args)
         r = lua_pcall(L, 0, 1, 0);
     }
     if (r != 0) {
-        Console_Printf("%s\n", luaL_checklstring(L, -1, NULL));
+        Console_Printf("%s\n", Lua_ErrorMessage(L, -1));
         lua_settop(L, 0);
         return -1;
     }

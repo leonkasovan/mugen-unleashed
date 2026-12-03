@@ -76,7 +76,7 @@ void Gameflow_Run(void)
          * and the gameflow begins again at the new tree's entry point rather
          * than resuming this screen.
          */
-        if (g_folderReloadRequested) {
+        if (Folder_RestartRequested()) {
             Log_Printf("Game folder changed: leaving the gameflow loop at state %i.\n", *state);
             break;
         }
@@ -130,7 +130,7 @@ void Gameflow_Run(void)
                 int ci = g->teams[g->arcade_side - 1].members[0].slots[0].char_index;
                 if (ci != -1) {
                     CharInfo *info = &g->char_info[ci];
-                    Path_Join(info->intro_storyboard, info->dir, path);
+                    Path_JoinChecked(info->intro_storyboard, info->dir, path, sizeof(path));
                     if (!File_Exists(path)) {
                         path[0] = '\0';
                         strncat(path, info->intro_storyboard, sizeof(path) - 1);
@@ -549,7 +549,15 @@ int Match_Run(void)
     GameVars *g;
     int done, next;
 
-    Match_Setup(&screen);
+    /*
+     * Port fix: a failed setup (no memory for the match state) used to enter
+     * the screen loop with a NULL state anyway. Report it and leave.
+     */
+    if (!Match_Setup(&screen)) {
+        Error_OutOfMemory();
+        Error_Exit();
+        return 20;
+    }
     /*
      * Port addition: the heap side table costs a hash-chain walk per malloc and
      * free, and its consumers run at a match boundary. Suspend it for the match
@@ -590,7 +598,7 @@ int Match_Run(void)
                     CharInfo *info =
                         &g->char_info[g->teams[g->arcade_side - 1].members[0].slots[0].char_index];
                     if (info->ending_storyboard[0] != '\0') {
-                        Path_Join(info->ending_storyboard, info->dir, path);
+                        Path_JoinChecked(info->ending_storyboard, info->dir, path, sizeof(path));
                         if (File_Exists(path)) {
                             g = g_game;
                             strcpy(g->ending_storyboard, path);

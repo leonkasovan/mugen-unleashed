@@ -227,9 +227,10 @@ int Round_RunState(void)
                 /* the projectiles go */
                 KeyedArray *list = ((ProjectileList *)p->projectiles)->list;
                 Projectile *e;
-                for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
+                int pos;
+                for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
                     KeyedArray *cur = ((ProjectileList *)g->players[i]->projectiles)->list;
-                    Projectile *pe = (Projectile *)(cur->data + cur->elem_size * cur->iter);
+                    Projectile *pe = (Projectile *)(cur->data + cur->elem_size * pos);
                     if (pe != NULL) {
                         AfterImage *ai = pe->afterimage;
                         if (ai != NULL) {
@@ -238,7 +239,7 @@ int Round_RunState(void)
                             pe->afterimage = NULL;
                         }
                         SpriteShader_Clear(pe);
-                        KeyedArray_Remove(cur->iter, cur);
+                        KeyedArray_Remove(pos, cur);
                     }
                 }
             } else if (p->active && p->helper == 1) {
@@ -666,7 +667,8 @@ void Player_UpdateCombo(Player *p)
         return;
     }
     list = p->targets;
-    for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
+    int pos;
+    for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
         Player *t = e->player;
         const HitDef *hd = &p->hitdef;
         if ((t->movetype == MOVETYPE_HIT && (t->state_no != 5150 || t->state_time == 0)) ||
@@ -674,7 +676,7 @@ void Player_UpdateCombo(Player *p)
             g_game->combo[p->team_side - 1].ongoing = 1;
             return;
         }
-        KeyedArray_Remove(list->iter, list);
+        KeyedArray_Remove(pos, list);
     }
     p->combo_hits = 0;
 }

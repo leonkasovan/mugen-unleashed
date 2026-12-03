@@ -962,7 +962,7 @@ int Screen_Tick(ScreenLoop *screen)
      * screen through the normal fields makes the loop break and run its usual
      * cleanup before the engine is torn down and reopened in the new tree.
      */
-    if (g_folderReloadRequested && screen->fade_out == 0) {
+    if (Folder_RestartRequested() && screen->fade_out == 0) {
         Log_Printf("Game folder change requested; unwinding the current screen.\n");
         screen->fade_out = 1;
         screen->fade_ticks = 0;

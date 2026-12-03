@@ -548,7 +548,7 @@ int Player_RunState(Player *p)
                 p->ctrl = value;
             }
             value = Expr_EvalInt(p, &sd->poweradd, 1);
-            Player_SetPower(ctx.leader, *ctx.leader->power_ref + value);
+            Player_AddPower(ctx.leader, value);
         }
     }
 

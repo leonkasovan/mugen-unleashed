@@ -22,8 +22,9 @@ int CmdState_AddInput(unsigned int key,CmdState *state,InputBuf *buf,unsigned in
 {
     (void)key;(void)state;(void)frame;command_reads++;command_down=buf->keys[KEY_CROUCH];return 0;
 }
-int CmdState_Update(const CmdSet *set,unsigned char *active,CmdState *state,unsigned int frame,unsigned int mask)
-{(void)set;(void)active;(void)state;(void)frame;(void)mask;return 0;}
+int CmdState_Update(const CmdSet *set,unsigned char *active,int32_t *active_frame,CmdState *state,
+                    unsigned int frame,unsigned int mask)
+{(void)set;(void)active;(void)active_frame;(void)state;(void)frame;(void)mask;return 0;}
 void Ai_UpdatePlayer(Player *p) {(void)p;}
 int Player_ChangeState(int state,Player *p) {changes++;last_state=state;p->state_no=state;return 1;}
 int Player_InGuardDist(Player *p,Player *other) {(void)p;(void)other;return guard_distance;}

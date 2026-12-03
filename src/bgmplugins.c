@@ -252,9 +252,15 @@ int Sdlmix_Start(void *instance)
     }
     inst->finished = 0;
     Sdlmix_SetVolume(inst, inst->volume);
+    /*
+     * Port fix: clear "ended" *before* playback starts on every platform.
+     * The desktop path armed the hook first and then reset the flag, so a
+     * completion delivered in that window was lost (and "ended" stayed 0 for
+     * a stream that had already finished).
+     */
+    inst->ended = 0;
 #ifdef ANDROID_PORT
     /* SDL2_mixer: zero repeats means one playback. Report decoder failures. */
-    inst->ended = 0;
     Mix_HookMusicFinished(Sdlmix_OnFinished);
     if (Mix_PlayMusic(inst->music, inst->loop == 0 ? 0 : -1) < 0) {
         Mix_HookMusicFinished(NULL);
@@ -276,7 +282,6 @@ int Sdlmix_Start(void *instance)
         return 3;
     }
     Mix_HookMusicFinished(Sdlmix_OnFinished);
-    inst->ended = 0;
 #endif
     return 0;
 }

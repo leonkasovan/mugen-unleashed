@@ -276,10 +276,9 @@ int Cmd_Match(const CmdEntry *cmd, const CmdState *st, unsigned int *frame_out)
  * single held step are checked once more at the current position.
  * Returns 0.
  */
-int CmdState_Update(const CmdSet *cmds, unsigned char *active, CmdState *st, unsigned int frame,
-                    unsigned int type_mask)
+int CmdState_Update(const CmdSet *cmds, unsigned char *active, int32_t *active_frame, CmdState *st,
+                    unsigned int frame, unsigned int type_mask)
 {
-    int *active_frame = (int *)(active + CMD_MAX_LABELS);
     unsigned int matched = 0;
     int i;
 
@@ -292,7 +291,7 @@ int CmdState_Update(const CmdSet *cmds, unsigned char *active, CmdState *st, uns
             const CmdEntry *e = &cmds->entries[i];
             if ((e->type & type_mask) && Cmd_Match(e, st, &matched) && (int)matched > active_frame[e->label]) {
                 active[e->label] = (unsigned char)e->buffer_time;
-                active_frame[e->label] = (int)frame;
+                active_frame[e->label] = (int32_t)frame;
             }
         }
     }
@@ -301,7 +300,7 @@ int CmdState_Update(const CmdSet *cmds, unsigned char *active, CmdState *st, uns
         if ((e->type & type_mask) && (e->steps[0].keys & CMD_ANY_DIR) && e->step_count == 1 &&
             Cmd_Match(e, st, &matched)) {
             active[e->label] = 1;
-            active_frame[e->label] = (int)frame;
+            active_frame[e->label] = (int32_t)frame;
         }
     }
     return 0;

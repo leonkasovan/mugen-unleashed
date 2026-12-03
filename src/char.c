@@ -245,9 +245,9 @@ void Player_UpdateInput(Player *p)
     {
         /* both passes start from the same history position */
         int pos = p->cmd_state.pos;
-        CmdState_Update(p->cmds, p->cmd_active, &p->cmd_state, g->frames, CMD_TYPE_NORMAL);
+        CmdState_Update(p->cmds, p->cmd_active, p->cmd_active_frame, &p->cmd_state, g->frames, CMD_TYPE_NORMAL);
         p->cmd_state.pos = pos;
-        CmdState_Update(&p->data->cmds, p->cmd_active, &p->cmd_state, g->frames, CMD_TYPE_RECOVERY);
+        CmdState_Update(&p->data->cmds, p->cmd_active, p->cmd_active_frame, &p->cmd_state, g->frames, CMD_TYPE_RECOVERY);
     }
     Ai_UpdatePlayer(p);
     if (p->hitpause_time == 0 && g->player_tick[p->index] != 0 && p->cmd_state.frozen == 1) {
@@ -446,7 +446,7 @@ CharData *PlayerCache_Load(int index)
     start = Timer_GetTicks();
     entry->data = Char_Load(entry->dir, entry->def_file);
     if (entry->data == NULL) {
-        Path_Join(entry->def_file, entry->dir, path);
+        Path_JoinChecked(entry->def_file, entry->dir, path, sizeof(path));
         Error_Printf("Error loading %s\n", path);
         return NULL;
     }
@@ -520,7 +520,7 @@ CharData *Char_Load(const char *dir, const char *def)
     CharData *c;
     Stream *s;
 
-    Path_Join(def, dir, path);
+    Path_JoinChecked(def, dir, path, sizeof(path));
     if (File_GetType(dir) == FILETYPE_ZIP) {
         s = Stream_OpenZip(dir, def);
         if (s == NULL) {
@@ -559,7 +559,7 @@ static Stream *Char_OpenFile(int is_zip, Stream *zs, const char *dir, const char
         Stream_ZipLoad(zs, name);
         return zs;
     }
-    Path_Join(name, dir, path);
+    Path_JoinChecked(name, dir, path, 0x200);
     return Stream_OpenFile(path, mode);
 }
 
@@ -590,7 +590,7 @@ static int Char_LoadZssStates(int is_zip, Stream *archive, const char *dir,
         Stream_ZipUnload(archive);
         if (Stream_ZipLoad(archive, name) == 1) source = archive;
     } else {
-        Path_Join(name, dir, path);
+        Path_JoinChecked(name, dir, path, sizeof(path));
         source = Stream_OpenFile(path, "rt");
     }
     /* Common states keep the existing character-first, File_Find fallback. */
@@ -895,7 +895,7 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
                 Stream_ZipUnload(zs);
                 opened = Stream_ZipLoad(zs, buf);
             } else {
-                Path_Join(buf, dir, path);
+                Path_JoinChecked(buf, dir, path, sizeof(path));
                 zs = Stream_OpenFile(path, "rt");
                 opened = zs != NULL;
             }
@@ -942,7 +942,7 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
         Stream_ZipUnload(zs);
         c->sff = Sff_LoadZipMember(zs, buf, NULL);
     } else {
-        Path_Join(buf, dir, path);
+        Path_JoinChecked(buf, dir, path, sizeof(path));
         c->sff = Sff_Load(path);
     }
     if (c->sff == NULL) {
@@ -1013,7 +1013,7 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
                 }
             } else {
                 Stream *ss;
-                Path_Join(buf, dir, path);
+                Path_JoinChecked(buf, dir, path, sizeof(path));
                 ss = Stream_OpenFile(path, "rb");
                 if (ss == NULL) {
                     Error_Printf("Could not open file: %s\n", buf);
@@ -1098,7 +1098,7 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
     /* learned AI */
     if (Ini_GetString(def, "ai", buf, sizeof(buf)) == 1 && buf[0] != '\0') {
         Log_Printf("  Loading learned AI %s...", buf);
-        Path_Join(buf, dir, path);
+        Path_JoinChecked(buf, dir, path, sizeof(path));
         if (!Ai_Load(path, &c->ai)) {
             FILE *fp = Compat_Fopen(path, "rb");
             if (fp != NULL) {
@@ -2596,9 +2596,10 @@ void Player_Reset(Player *p)
     /* projectiles: removed (each detaches its borrowed list first) */
     {
         void *e;
-        for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
+        int pos;
+        for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
             KeyedArray *cur = *(KeyedArray **)p->projectiles;
-            unsigned char *proj = cur->data + cur->elem_size * list->iter;
+            unsigned char *proj = cur->data + cur->elem_size * pos;
             if (proj != NULL) {
                 /* The original read the pointer at proj+0x504 -- Projectile.afterimage
                  * in the 32-bit layout (playerstate.h) -- and cleared whatever it
@@ -2617,7 +2618,7 @@ void Player_Reset(Player *p)
                     proj_s->afterimage->anim = 0;
                     proj_s->afterimage = NULL;
                 }
-                KeyedArray_Remove(list->iter, cur);
+                KeyedArray_Remove(pos, cur);
             }
         }
     }
@@ -2642,7 +2643,7 @@ void Player_Reset(Player *p)
     p->no_input_states = 0;
     p->cmds = &p->data->cmds;
     memset(p->cmd_active, 0, sizeof(p->cmd_active));
-    memset(p->unused_AB4, 0, sizeof(p->unused_AB4));
+    memset(p->cmd_active_frame, 0, sizeof(p->cmd_active_frame));
     Input_SetFlipped(&p->input, 0);
     Player_ClearCustomState(p);
     p->state_no = 0;

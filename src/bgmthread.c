@@ -514,12 +514,16 @@ void BgmQueue_Drop(int time)
             free(bgm_command_pointer(&g_bgmQueue[i]));
         }
     }
-#ifdef ANDROID_PORT
-    /* Android port fix: queue ranges can overlap. */
-    memmove(&g_bgmQueue[0], &g_bgmQueue[i], (n - i) * sizeof(BgmCommand));
-#else
-    memcpy(&g_bgmQueue[0], &g_bgmQueue[i], (n - i) * sizeof(BgmCommand));
-#endif
+    /*
+     * Port fix: the ranges overlap whenever the retained tail is longer than
+     * the dropped prefix (always, for a queue of several entries), and
+     * memcpy on overlapping objects is undefined. Android already used
+     * memmove; every platform does now. The queue mutex is held by the
+     * caller, so this is the only writer.
+     */
+    if (i != 0 && i < n) {
+        memmove(&g_bgmQueue[0], &g_bgmQueue[i], (size_t)(n - i) * sizeof(BgmCommand));
+    }
     g_bgmQueueCount = n - i;
 }
 

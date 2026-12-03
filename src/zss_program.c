@@ -20,6 +20,9 @@
 #define MAX_STEPS 100000u
 /* Source punctuation is not a postfix token or an operator-stack entry. */
 #define MAX_EXPR_SOURCE_TOKENS (4 * EXPR_MAX_TOKENS)
+
+/* Port addition: increments whenever a ZSS-bound state begins a new entry. */
+static int g_zssStateEntry = 1;
 enum {NODE_CONTROLLER, NODE_IF, NODE_WHILE, NODE_EXPRESSION, NODE_BREAK, NODE_CONTINUE, NODE_FOR, NODE_LET, NODE_CASE, NODE_CALL};
 
 typedef struct ZssCall {
@@ -906,6 +909,14 @@ static int run_body(ZssProgram *p, size_t state, Player *player,
             if (!eval_value(player,&n->range[0],evalctx,n->local,&frames[top].value) ||
                 !eval_value(player,&n->range[1],evalctx,-1,&frames[top].end) ||
                 !eval_value(player,&n->range[2],evalctx,-1,&frames[top].increment)) goto cleanup;
+            /*
+             * The named counter keeps the start expression's own type for the
+             * first pass and only becomes the converted integer afterwards
+             * (eval_value stored it above, and the loop head rewrites it from
+             * frame->value on the next iteration). That is the behaviour the
+             * ZSS conformance test pins for "for i=1.5;3" -- 1.5, then 2, then
+             * 3 -- so it is kept rather than "normalised".
+             */
             top++;break;
         case NODE_WHILE:
             if (top>=MAX_FRAMES) goto frame_limit;
@@ -1035,12 +1046,29 @@ int Zss_IsBoundState(const StateDef *sd)
 }
 void Zss_PrepareStateCounters(Player *p,const StateDef *sd,int force)
 {
-    int state=0,id=0;
+    int state=0,id=0,stamp=0;
     if(!Zss_IsBoundState(sd)) return;
-    memcpy(&state,&p->sctrl_wait[504],sizeof(state));memcpy(&id,&p->sctrl_wait[508],sizeof(id));
-    if(force || state!=p->state_no || id!=p->id) {
-        memset(p->sctrl_wait,0,504);
-        memcpy(&p->sctrl_wait[504],&p->state_no,sizeof(p->state_no));memcpy(&p->sctrl_wait[508],&p->id,sizeof(p->id));
+    /*
+     * Port fix: the visibility stamp is (player, state, entry), not just
+     * (player, state). A new entry into the *same* state resets StateTime to
+     * 0 without passing through Player_ChangeState (ordinary hits re-enter
+     * the get-hit state that way), so persistence="0" blocks used to stay
+     * suppressed after a re-entry. The stamp carries an entry counter that
+     * changes every time a state really begins, so it differs even when the
+     * state number and the player are unchanged.
+     */
+    memcpy(&state,&p->sctrl_wait[500],sizeof(state));
+    memcpy(&id,&p->sctrl_wait[504],sizeof(id));
+    memcpy(&stamp,&p->sctrl_wait[508],sizeof(stamp));
+    /* force is a real state change: always a new entry. Otherwise this is
+     * the check made on entry (StateTime 0) and the stamp must differ so the
+     * reset happens exactly once per entry. */
+    if(force || stamp != g_zssStateEntry || state!=p->state_no || id!=p->id) {
+        g_zssStateEntry++;
+        memset(p->sctrl_wait,0,500);
+        memcpy(&p->sctrl_wait[500],&p->state_no,sizeof(p->state_no));
+        memcpy(&p->sctrl_wait[504],&p->id,sizeof(p->id));
+        memcpy(&p->sctrl_wait[508],&g_zssStateEntry,sizeof(g_zssStateEntry));
     }
 }
 void Zss_RunGlobalState(Player *p)

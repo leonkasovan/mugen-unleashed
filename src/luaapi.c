@@ -14,6 +14,7 @@
 
 #define LUA_GLOBALSINDEX    (-10002)
 #define LUA_TNIL            0
+#define LUA_TSTRING         4
 
 /* ---- the "mugen" library ---- */
 
@@ -476,17 +477,45 @@ static const LuaReg luamugen_funcs[] = {
 
 /* ---- the engine ---- */
 
+/*
+ * Port addition: the message of the error object at idx, without raising.
+ *
+ * luaL_checklstring raises a Lua error when the value is not a string, and
+ * that second error is *not* caught by the lua_pcall that produced the first
+ * one: it reaches the panic function. A script that raises a non-string value
+ * (a table, nil) therefore turned a reported error into a fatal one. The
+ * value is inspected with lua_type instead; __tostring is not invoked, since
+ * it could raise too.
+ */
+const char *Lua_ErrorMessage(struct lua_State *L, int idx)
+{
+    if (idx > 0) {
+        if (idx > lua_gettop(L)) {
+            return "(no Lua error message)";
+        }
+    } else if (idx < -lua_gettop(L)) {
+        return "(no Lua error message)";
+    }
+    if (lua_type(L, idx) == LUA_TSTRING) {
+        const char *message = lua_tolstring(L, idx, NULL);
+        if (message != NULL) {
+            return message;
+        }
+    }
+    return "(non-string Lua error value)";
+}
+
 /* 0x0042EC00: g_luaHook1: logs the error message on top of the stack. Returns 0. */
 int Lua_LogError(struct lua_State *L)
 {
-    Log_Printf("%s\n", luaL_checklstring(L, -1, NULL));
+    Log_Printf("%s\n", Lua_ErrorMessage(L, -1));
     return 0;
 }
 
 /* 0x0042EC20: the panic function of g_luaState: a fatal error with the message. */
 int Lua_Panic(struct lua_State *L)
 {
-    Error_Fatal("Lua fatal error: %s\n", luaL_checklstring(L, -1, NULL));
+    Error_Fatal("Lua fatal error: %s\n", Lua_ErrorMessage(L, -1));
     return 0;
 }
 
@@ -504,7 +533,8 @@ int Lua_RunInit(void)
             return 0;
         }
     }
-    Log_Printf("%s\n", luaL_checklstring(g_luaState, -1, NULL));
+    Log_Printf("%s\n", Lua_ErrorMessage(g_luaState, -1));
+    lua_settop(g_luaState, 0);  /* Port fix: the error object is this call's */
     return r;
 }
 

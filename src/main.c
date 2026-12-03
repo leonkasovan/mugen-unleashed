@@ -47,7 +47,19 @@ static int Folder_SwitchPending(void)
 {
     char switch_to[1024];
 
-    g_folderReloadRequested = 0;
+    /*
+     * Port fix: take the path before teardown, not after. Taking it after
+     * System_Deinit()/Log_Close() left a window in which the request and the
+     * engine's teardown could interleave with a second UI request; the path
+     * and its pending flag are now consumed together, first. The log stays
+     * open for this line, and the tree is only left below.
+     */
+    if (!Android_TakeFolderRequest(switch_to, sizeof(switch_to))) {
+        /* The request vanished between the check and here: nothing to open. */
+        Log_Printf("Game folder request lost the path; not restarting.\n");
+        free(g_cmdline);
+        return 0;
+    }
     Log_Printf("Game folder changed: restarting the engine.\n");
     System_Deinit();
     /*
@@ -56,12 +68,6 @@ static int Folder_SwitchPending(void)
      */
     Log_Close();
     g_log = NULL;
-    if (!Android_TakeFolderRequest(switch_to, sizeof(switch_to))) {
-        /* The flag was seen but the path is gone: there is nothing to open. */
-        Log_Printf("Game folder request lost the path; not restarting.\n");
-        free(g_cmdline);
-        return 0;
-    }
     Android_OpenRequestedFolder(switch_to);
     Log_Init();
     return 1;
@@ -240,7 +246,7 @@ restart:
          * was playing would sit on the flag until the next launch.
          */
 #ifdef ANDROID_PORT
-        if (g_folderReloadRequested) {
+        if (Folder_RestartRequested()) {
             if (!Folder_SwitchPending()) {
                 return 0;
             }
@@ -296,7 +302,7 @@ restart:
          * flag but did not touch the working directory, so everything up to here
          * still ran in the tree being left.
          */
-        if (g_folderReloadRequested) {
+        if (Folder_RestartRequested()) {
             if (!Folder_SwitchPending()) {
                 return 0;
             }

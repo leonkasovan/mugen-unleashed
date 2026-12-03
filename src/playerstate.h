@@ -95,4 +95,8 @@ typedef struct PalGroups {
 } PalGroups;
 MUGEN_ASSERT_SIZE(PalGroups, 0x0C);
 
+/* Port addition: current + delta with a 64-bit sum before the 0..max clamp
+ * (Player_SetPower itself stays the original absolute setter). */
+void Player_AddPower(Player *p, int amount);
+
 #endif /* MUGEN_PLAYERSTATE_H */

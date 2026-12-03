@@ -1874,7 +1874,7 @@ static int run_superpauseCtx(Player *p, StateCtrl *sc, StateRunCtx *ctx, ExprEva
     }
     v = Expr_EvalIntCtx(p, &sp->poweradd, 1, frame);
     leader = ctx->leader;
-    Player_SetPower(leader, *leader->power_ref + v);
+    Player_AddPower(leader, v);
     if (Expr_EvalIntCtx(p, &sp->unhittable, 0, frame)) {
         int t = g->pauses[1][6] + 1;
 
@@ -2052,14 +2052,15 @@ static int run_zoomCtx(Player *p, StateCtrl *sc, ExprEvalCtx *frame)
 /* BindToTarget: to the first target matching the ID, at its foot (0), mid (1) or head (2) position plus pos. */
 static int run_bindtotargetCtx(Player *p, StateCtrl *sc, ExprEvalCtx *frame)
 {
-    TargetEntry *e = KeyedArray_First(p->targets);
+    int pos;
+    TargetEntry *e = KeyedArray_FirstAt(p->targets, &pos);
     int id = Expr_EvalIntCtx(p, &sc->arg[2], 1, frame);
     Player *t;
     int ox, oy;
     float x, y;
     double off;
 
-    for (; e != NULL; e = KeyedArray_Next(p->targets)) {
+    for (; e != NULL; e = KeyedArray_NextAt(p->targets, &pos)) {
         if (target_matches(e, id)) {
             break;
         }
@@ -2107,8 +2108,12 @@ static int run_targetsCtx(Player *p, StateCtrl *sc, ExprEvalCtx *frame)
 {
     TargetEntry *e;
     int kept = 0;
+    int pos;
 
-    for (e = KeyedArray_First(p->targets); e != NULL; e = KeyedArray_Next(p->targets)) {
+    /* Port fix: a caller-owned cursor, so a parameter expression that
+     * iterates p->targets (NumTarget, or a trigger over the same array)
+     * cannot move this loop and skip the targets after the current one. */
+    for (e = KeyedArray_FirstAt(p->targets, &pos); e != NULL; e = KeyedArray_NextAt(p->targets, &pos)) {
         Player *t = e->player;
         float x, y;
         int v, id;
@@ -2152,7 +2157,7 @@ static int run_targetsCtx(Player *p, StateCtrl *sc, ExprEvalCtx *frame)
             v = Expr_EvalIntCtx(p, &sc->arg[0], 1, frame);
             id = Expr_EvalIntCtx(p, &sc->arg[2], 1, frame);
             if (target_matches(e, id)) {
-                Player_SetPower(t, *t->power_ref + v);
+                Player_AddPower(t, v);
             }
             break;
         case SCTRL_TARGETLIFEADD:
@@ -2207,7 +2212,7 @@ static int run_targetsCtx(Player *p, StateCtrl *sc, ExprEvalCtx *frame)
                     kept = 1;
                 }
             } else {
-                KeyedArray_Remove(p->targets->iter, p->targets);
+                KeyedArray_Remove(pos, p->targets);
             }
             break;
         }
@@ -2422,7 +2427,7 @@ int StateCtrl_ApplyCtx(Player *p, StateCtrl *sc, StateRunCtx *ctx, ExprEvalCtx *
 
         v = Expr_EvalIntCtx(p, &sc->arg[0], 1, frame);
         leader = ctx->leader;
-        Player_SetPower(leader, *leader->power_ref + v);
+        Player_AddPower(leader, v);
         return 0;
     }
     case SCTRL_CTRLSET:

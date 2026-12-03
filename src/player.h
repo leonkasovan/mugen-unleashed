@@ -240,7 +240,16 @@ typedef struct Player {
     const int *input_keys;      /* 0xA2C keys of the player's input device (Input_Resync) */
     CmdSet *cmds;               /* 0xA30 &data->cmds, or the commands of a custom state owner */
     unsigned char cmd_active[CMD_MAX_LABELS]; /* 0xA34 ticks each command label stays active */
-    unsigned char unused_AB4[0x200]; /* 0xAB4 cleared at reset, never read */
+    /*
+     * Port addition: the frame of the last activation per label. The
+     * original kept it in the 0x200 bytes after cmd_active, reached through
+     * (int *)(cmd_active + CMD_MAX_LABELS) -- an int array accessed through
+     * a char array's neighbours, i.e. a type-based alias violation that the
+     * build only survived because of -fno-strict-aliasing. Declared here at
+     * the same offset (0xAB4) and size (0x200), so the layout is unchanged;
+     * CmdState_Update now takes it as an explicit int32_t parameter.
+     */
+    int32_t cmd_active_frame[CMD_MAX_LABELS]; /* 0xAB4 cleared at reset */
     StateDefs *states;          /* 0xCB4 data->states; start of a 0x420 block cleared at creation */
     int custom_owner;           /* 0xCB8 index of the player whose states are used (custom state owner), -1 */
     StateDefs *custom_states;   /* 0xCBC states of another player, or NULL */
@@ -417,7 +426,7 @@ MUGEN_ASSERT_OFFSET(Player, input, 0x314);
 MUGEN_ASSERT_OFFSET(Player, cmd_state, 0x3D0);
 MUGEN_ASSERT_OFFSET(Player, input_keys, 0xA2C);
 MUGEN_ASSERT_OFFSET(Player, cmd_active, 0xA34);
-MUGEN_ASSERT_OFFSET(Player, unused_AB4, 0xAB4);
+MUGEN_ASSERT_OFFSET(Player, cmd_active_frame, 0xAB4);
 MUGEN_ASSERT_OFFSET(Player, states, 0xCB4);
 MUGEN_ASSERT_OFFSET(Player, custom_anim, 0xCC4);
 MUGEN_ASSERT_OFFSET(Player, anim_from_owner, 0xCC8);

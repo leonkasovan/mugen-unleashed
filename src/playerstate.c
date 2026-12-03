@@ -91,6 +91,41 @@ void Player_SetLife(Player *p, int life)
     }
 }
 
+/*
+ * Port addition: clamps a power value to 0..max. The callers used to add a
+ * pack-controlled amount to the current power with signed int arithmetic
+ * before Player_SetPower clamped the result, so a large change (or a max
+ * above INT_MAX) overflowed -- undefined behaviour -- before the clamp could
+ * apply. Doing the sum in 64 bits first makes the clamp see the real value.
+ * The reference build's observed result (saturating at the bounds) is what
+ * this produces.
+ */
+static int Player_PowerClampOverflow(Player *p, unsigned int addend, unsigned int negative)
+{
+    long long max;
+    long long value;
+
+    if (p->power_max_ref == NULL || p->power_ref == NULL) {
+        return 0;
+    }
+    max = *p->power_max_ref;
+    if ((long long)addend > max) {
+        *p->power_ref = (int)max;
+    } else if (negative) {
+        *p->power_ref = 0;
+    } else {
+        value = (long long)*p->power_ref + (long long)addend;
+        if (value < 0) {
+            value = 0;
+        }
+        if (value > max) {
+            value = max;
+        }
+        *p->power_ref = (int)value;
+    }
+    return 1;
+}
+
 /* 0x0043C0B0: sets the power of the player's team leader, clamped to 0..max (not once the round is over). */
 void Player_SetPower(Player *p, int power)
 {
@@ -104,6 +139,26 @@ void Player_SetPower(Player *p, int power)
         if (*p->power_ref > *p->power_max_ref) {
             *p->power_ref = *p->power_max_ref;
         }
+    }
+    if (g->debug_full_power != 0) {
+        *p->power_ref = *p->power_max_ref;
+    }
+}
+
+/*
+ * Port addition: adds `amount` (from a HitDef, controller or trigger) to a
+ * player's power without signed overflow. Used by every "current + delta"
+ * caller; Player_SetPower itself remains the original absolute setter.
+ */
+void Player_AddPower(Player *p, int amount)
+{
+    GameVars *g = g_game;
+
+    if (p == NULL || p->power_ref == NULL || p->power_max_ref == NULL) {
+        return;
+    }
+    if (g->round_state != 3 && g->round_state != 4) {
+        Player_PowerClampOverflow(p, (unsigned int)amount, amount < 0);
     }
     if (g->debug_full_power != 0) {
         *p->power_ref = *p->power_max_ref;
@@ -754,7 +809,8 @@ offsets:
     Player_UpdateDrawParams(p, 1);
     /* the targets this player binds (TargetBind) */
     if (p->targets->count != 0) {
-        for (t = KeyedArray_First(p->targets); t != NULL; t = KeyedArray_Next(p->targets)) {
+        int pos;
+        for (t = KeyedArray_FirstAt(p->targets, &pos); t != NULL; t = KeyedArray_NextAt(p->targets, &pos)) {
             Player *tp = t->player;
             t->bind_active = t->bind_time;
             if (tp->movetype == MOVETYPE_HIT && t->bind_time != 0) {
@@ -1324,24 +1380,6 @@ static TargetEntry *Player_AddTarget(Player *att, Player *tgt)
     return entry;
 }
 
-/* The power of a player's team after a hit (Player_SetPower inlined by Player_Reverse: added then clamped). */
-static void Player_AddPower(Player *p, int amount)
-{
-    GameVars *g = g_game;
-
-    if (g->round_state != 3 && g->round_state != 4) {
-        *p->power_ref += amount;
-        if (*p->power_ref < 0) {
-            *p->power_ref = 0;
-        }
-        if (*p->power_ref > *p->power_max_ref) {
-            *p->power_ref = *p->power_max_ref;
-        }
-    }
-    if (g->debug_full_power != 0) {
-        *p->power_ref = *p->power_max_ref;
-    }
-}
 
 /* The attacker is pushed back by the cornerpush velocity when the target is at a screen edge. */
 static void Player_CornerPush(Player *att, Player *tgt)
@@ -1447,7 +1485,7 @@ void Player_Hit(Player *att, Player *tgt)
         att->hitpause_next = hd->guard_p1_pausetime;
         att->move_contact = 1;
         hit = Player_Guard(tgt, att, dir, hd);
-        Player_SetPower(att, *att->power_ref + hd->guard_getpower);
+        Player_AddPower(att, hd->guard_getpower);
         Spark_Create(hd->guard_sparkno, att, spark_x, spark_y, hd->guard_spark_own, flip, 1);
     } else {
         if (!overridden) {
@@ -1470,7 +1508,7 @@ void Player_Hit(Player *att, Player *tgt)
         hit = HitDef_Apply(ov, tgt, att, hd, (float)att->pos.x, (float)att->pos.y, dir, ko);
         if (hit != 0 || overridden) {
             att->hitpause_next = hd->p1_pausetime;
-            Player_SetPower(att, *att->power_ref + hd->getpower);
+            Player_AddPower(att, hd->getpower);
             att->combo_hits += hd->numhits;
             if (att->hit_frame < (int)g_game->frames) {
                 att->hitcount += hd->numhits;
@@ -1793,7 +1831,7 @@ common:
         tgt->gethit_damage = tgt->life;
     }
     if (tgt->helper != 1 || tgt->helper_player == 1) {
-        Player_SetPower(tgt, *tgt->power_ref + hd->givepower);
+        Player_AddPower(tgt, hd->givepower);
     }
     return 1;
 }
@@ -1915,7 +1953,7 @@ int Player_Guard(Player *tgt, Player *att, int dir, const HitDef *hd)
     }
     tgt->gethit_damage += Player_HitDamage(tgt, hd->guard_damage, hd->guard_kill);
     if (tgt->helper != 1 || tgt->helper_player == 1) {
-        Player_SetPower(tgt, *tgt->power_ref + hd->guard_givepower);
+        Player_AddPower(tgt, hd->guard_givepower);
     }
     return 1;
 }
@@ -2168,9 +2206,10 @@ void HitDef_SetStateAttr(Player *p)
  */
 void Targets_Release(Player *p, Player *keep)
 {
+    int pos;
     TargetEntry *e;
 
-    for (e = KeyedArray_First(p->targets); e != NULL; e = KeyedArray_Next(p->targets)) {
+    for (e = KeyedArray_FirstAt(p->targets, &pos); e != NULL; e = KeyedArray_NextAt(p->targets, &pos)) {
         Player *t = e->player;
         if (t == keep) {
             continue;
@@ -2576,7 +2615,8 @@ void Player_DrawDebug(Player *p)
     if (p->targets->count > 0) {
         TargetEntry *e;
         memcpy(buf, "Target ", 8);
-        e = KeyedArray_First(p->targets);
+        int pos;
+        e = KeyedArray_FirstAt(p->targets, &pos);
         while (e != NULL) {
             if (e->player != NULL && e->player->active != 0) {
                 sprintf(text, "%i", e->player->id);
@@ -2584,7 +2624,7 @@ void Player_DrawDebug(Player *p)
             }
             sprintf(text, " %i", e->juggle);
             strcat(buf, text);
-            e = KeyedArray_Next(p->targets);
+            e = KeyedArray_NextAt(p->targets, &pos);
             if (e == NULL) {
                 break;
             }
@@ -3418,148 +3458,153 @@ void Projectiles_Update(ProjectileList *pl)
     if (list->count == 0) {
         return;
     }
-    for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
-        GameVars *g = g_game;
-        int paused = 0;
-        int st;
+    {
+        int pos;
+        for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
+            GameVars *g = g_game;
+            int paused = 0;
+            int st;
 
-        e->paused = 0;
-        if (g->pause_kind != -1) {
-            int v = e->pause_movetime[g->pause_kind];
-            if (e->ticks > v && v != -1) {
-                paused = 1;
-                e->paused = 1;
+            e->paused = 0;
+            if (g->pause_kind != -1) {
+                int v = e->pause_movetime[g->pause_kind];
+                if (e->ticks > v && v != -1) {
+                    paused = 1;
+                    e->paused = 1;
+                }
             }
-        }
-        if (e->hitpause_time != 0) {
+            if (e->hitpause_time != 0) {
+                /* Port fix: the original "continue" skipped to the next list
+                 * element, which was the next used slot. A caller-owned cursor
+                 * keeps pointing at the slot the previous element occupied, so
+                 * after a removal the next element would be skipped; the step
+                 * below must run for the element now in this slot. */
+                goto step;
+            }
             if (paused) {
-                continue;
+                goto step;
             }
-            goto step;
-        }
-        if (paused) {
-            continue;
-        }
-        if (e->state == 1) {
-            Coord p, v, w;
-            double r;
-            double stage_bound = (double)e->bound[1];
-            int remove = 0;
+            if (e->state == 1) {
+                Coord p, v, w;
+                double r;
+                double stage_bound = (double)e->bound[1];
+                int remove = 0;
 
-            /* move */
-            p = e->pos;
-            v = e->vel;
-            r = v.unit / p.unit;
-            v.x = r * v.x;
-            v.y = r * v.y;
-            v.z = r * v.z;
-            v.unit = p.unit;
-            w = v;
-            w.x = v.x + p.x;
-            w.y = v.y + p.y;
-            w.z = v.z + p.z;
-            e->pos = w;
-            e->vel.x = e->velmul.x * e->vel.x;
-            e->vel.y = e->vel.y * e->velmul.y;
-            p = e->accel;
-            v = e->vel;
-            r = p.unit / v.unit;
-            p.x = r * p.x;
-            p.y = r * p.y;
-            p.z = r * p.z;
-            p.unit = v.unit;
-            w = p;
-            w.x = p.x + v.x;
-            w.y = p.y + v.y;
-            w.z = p.z + v.z;
-            e->vel = w;
-            if (0.0 < e->vel.x) {
-                e->facing = 1;
-            } else if (0.0 > e->vel.x) {
-                e->facing = -1;
-            }
-            /* bounds */
-            if (stage_bound > e->pos.x && 0.0 > e->vel.x) {
-                remove = 1;
-            } else if ((double)e->bound[2] > e->pos.y && 0.0 > e->vel.y) {
-                remove = 1;
-            } else if ((double)e->bound[3] < e->pos.x && 0.0 < e->vel.x) {
-                remove = 1;
-            } else if ((double)e->bound[4] < e->pos.y && 0.0 < e->vel.y) {
-                remove = 1;
-            } else {
-                float edge = (float)e->bound[0];
-                double half = (double)Ftol(g->game_coord[0]) / g->camera_zoom * 0.5;
-                if (((double)g->camera_offset_x - edge) - half > e->pos.x) {
+                /* move */
+                p = e->pos;
+                v = e->vel;
+                r = v.unit / p.unit;
+                v.x = r * v.x;
+                v.y = r * v.y;
+                v.z = r * v.z;
+                v.unit = p.unit;
+                w = v;
+                w.x = v.x + p.x;
+                w.y = v.y + p.y;
+                w.z = v.z + p.z;
+                e->pos = w;
+                e->vel.x = e->velmul.x * e->vel.x;
+                e->vel.y = e->vel.y * e->velmul.y;
+                p = e->accel;
+                v = e->vel;
+                r = p.unit / v.unit;
+                p.x = r * p.x;
+                p.y = r * p.y;
+                p.z = r * p.z;
+                p.unit = v.unit;
+                w = p;
+                w.x = p.x + v.x;
+                w.y = p.y + v.y;
+                w.z = p.z + v.z;
+                e->vel = w;
+                if (0.0 < e->vel.x) {
+                    e->facing = 1;
+                } else if (0.0 > e->vel.x) {
+                    e->facing = -1;
+                }
+                /* bounds */
+                if (stage_bound > e->pos.x && 0.0 > e->vel.x) {
                     remove = 1;
-                } else if (((double)edge + g->camera_offset_x) + half < e->pos.x) {
+                } else if ((double)e->bound[2] > e->pos.y && 0.0 > e->vel.y) {
+                    remove = 1;
+                } else if ((double)e->bound[3] < e->pos.x && 0.0 < e->vel.x) {
+                    remove = 1;
+                } else if ((double)e->bound[4] < e->pos.y && 0.0 < e->vel.y) {
                     remove = 1;
                 } else {
-                    if (e->miss_time > 0) {
-                        e->miss_time--;
-                    }
-                    if (!(e->time < e->removetime || e->removetime == -1)) {
+                    float edge = (float)e->bound[0];
+                    double half = (double)Ftol(g->game_coord[0]) / g->camera_zoom * 0.5;
+                    if (((double)g->camera_offset_x - edge) - half > e->pos.x) {
                         remove = 1;
+                    } else if (((double)edge + g->camera_offset_x) + half < e->pos.x) {
+                        remove = 1;
+                    } else {
+                        if (e->miss_time > 0) {
+                            e->miss_time--;
+                        }
+                        if (!(e->time < e->removetime || e->removetime == -1)) {
+                            remove = 1;
+                        }
                     }
                 }
+                if (!remove) {
+                    goto step;
+                }
+                e->state = 2;
+                e->time = 0;
             }
-            if (!remove) {
-                goto step;
-            }
-            e->state = 2;
-            e->time = 0;
-        }
-        st = e->state;
-        if (st >= 2 && st <= 4) {
-            Coord out;
-            e->pos = *Coord_Add(&out, e->pos.x, e->pos.y, e->pos.z, e->pos.unit, e->pos.type, e->pos.pad_24,
-                                e->vel.x, e->vel.y, e->vel.z, e->vel.unit, e->vel.type, e->vel.pad_24);
             st = e->state;
-            if ((st == 2 && e->anim_remove == -1) || (st == 3 && e->anim_cancel == -1) ||
-                (st == 4 && e->anim_hit == -1)) {
-                Projectiles_Remove(list->iter, pl);
-                goto step;
-            }
-            if (e->time == 0) {
-                AnimState *as = &e->anim;
-                e->vel = e->remvel;
-                Anim_SetAction(as, st == 2 ? e->anim_remove : st == 4 ? e->anim_hit : e->anim_cancel);
-                {
-                    KeyedArray *actions = as->anim->actions;
-                    if (((AnimAction *)(actions->data + actions->elem_size * as->action))->total_time <= 0) {
-                        Projectiles_Remove(list->iter, pl);
-                        goto step;
+            if (st >= 2 && st <= 4) {
+                Coord out;
+                e->pos = *Coord_Add(&out, e->pos.x, e->pos.y, e->pos.z, e->pos.unit, e->pos.type, e->pos.pad_24,
+                                    e->vel.x, e->vel.y, e->vel.z, e->vel.unit, e->vel.type, e->vel.pad_24);
+                st = e->state;
+                if ((st == 2 && e->anim_remove == -1) || (st == 3 && e->anim_cancel == -1) ||
+                    (st == 4 && e->anim_hit == -1)) {
+                    Projectiles_Remove(pos, pl);
+                    goto step;
+                }
+                if (e->time == 0) {
+                    AnimState *as = &e->anim;
+                    e->vel = e->remvel;
+                    Anim_SetAction(as, st == 2 ? e->anim_remove : st == 4 ? e->anim_hit : e->anim_cancel);
+                    {
+                        KeyedArray *actions = as->anim->actions;
+                        if (((AnimAction *)(actions->data + actions->elem_size * as->action))->total_time <= 0) {
+                            Projectiles_Remove(pos, pl);
+                            goto step;
+                        }
                     }
                 }
-            }
-            {
-                KeyedArray *actions = e->anim.anim->actions;
-                if (e->anim.time == ((AnimAction *)(actions->data + actions->elem_size * e->anim.action))->total_time) {
-                    Projectiles_Remove(list->iter, pl);
+                {
+                    KeyedArray *actions = e->anim.anim->actions;
+                    if (e->anim.time == ((AnimAction *)(actions->data + actions->elem_size * e->anim.action))->total_time) {
+                        Projectiles_Remove(pos, pl);
+                    }
+                }
+            } else {
+                /* any other state: removed */
+                Projectile *x = (Projectile *)(pl->list->data + pl->list->elem_size * pos);
+                if (x != NULL) {
+                    if (x->afterimage != NULL) {
+                        x->afterimage->running = 0;
+                        x->afterimage->anim = 0;
+                        x->afterimage = NULL;
+                    }
+                    SpriteShader_Clear(x);
+                    KeyedArray_Remove(pos, pl->list);
                 }
             }
-        } else {
-            /* any other state: removed */
-            Projectile *x = (Projectile *)(pl->list->data + pl->list->elem_size * list->iter);
-            if (x != NULL) {
-                if (x->afterimage != NULL) {
-                    x->afterimage->running = 0;
-                    x->afterimage->anim = 0;
-                    x->afterimage = NULL;
-                }
-                SpriteShader_Clear(x);
-                KeyedArray_Remove(list->iter, pl->list);
+        step:
+            e->anim.layer = e->sprpriority;
+            Anim_Step(&e->anim);
+            if (e->hitpause_time > 0) {
+                e->hitpause_time--;
+            } else {
+                if (e->ticks > 0) SpriteShader_Tick(e);
+                e->ticks += 1;
+                e->time += 1;
             }
-        }
-    step:
-        e->anim.layer = e->sprpriority;
-        Anim_Step(&e->anim);
-        if (e->hitpause_time > 0) {
-            e->hitpause_time--;
-        } else {
-            if (e->ticks > 0) SpriteShader_Tick(e);
-            e->ticks += 1;
-            e->time += 1;
         }
     }
 }
@@ -3573,7 +3618,8 @@ void Projectiles_UpdateDraw(ProjectileList *pl)
     if (list->count == 0) {
         return;
     }
-    for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
+    int pos;
+    for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
         GameVars *g = g_game;
         DrawParams *dp = &e->draw;
         float zoom, cam, t;
@@ -3605,11 +3651,12 @@ void Projectiles_UpdateDraw(ProjectileList *pl)
 /* 0x00444040: the live (state 1) projectiles of a list. */
 int Projectiles_Count(ProjectileList *pl)
 {
+    int pos;
     KeyedArray *list = pl->list;
     Projectile *e;
     int n = 0;
 
-    for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
+    for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
         if (e->state == 1) {
             n++;
         }
@@ -3620,11 +3667,12 @@ int Projectiles_Count(ProjectileList *pl)
 /* 0x004440A0: the live projectiles with ID `id`. */
 int Projectiles_CountId(ProjectileList *pl, int id)
 {
+    int pos;
     KeyedArray *list = pl->list;
     Projectile *e;
     int n = 0;
 
-    for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
+    for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
         if (e->state == 1 && e->id == id) {
             n++;
         }
@@ -3635,12 +3683,13 @@ int Projectiles_CountId(ProjectileList *pl, int id)
 /* 0x00444100: draws the projectiles (states 1 to 4). */
 void Projectiles_Draw(ProjectileList *pl)
 {
+    int pos;
     PalFx *saved_fx = g_palFxCur;
     PalRemap *saved_remap = g_palRemapCur;
     KeyedArray *list = pl->list;
     Projectile *e;
 
-    for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
+    for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
         if ((unsigned int)(e->state - 1) <= 3) {
             g_palRemapCur = e->remap;
             g_palFxCur = e->palfx;
@@ -3654,12 +3703,13 @@ void Projectiles_Draw(ProjectileList *pl)
 /* 0x004441B0: draws the shadows of the projectiles that have one. */
 void Projectiles_DrawShadow(ProjectileList *pl)
 {
+    int pos;
     PalFx *saved_fx = g_palFxCur;
     PalRemap *saved_remap = g_palRemapCur;
     KeyedArray *list = pl->list;
     Projectile *e;
 
-    for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
+    for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
         if ((unsigned int)(e->state - 1) <= 3 && e->shadow != 0) {
             GameVars *g = g_game;
             g_palRemapCur = e->remap;
@@ -3689,10 +3739,11 @@ void Projectile_DrawClsn(Projectile *e)
 /* 0x004442A0: draws the collision boxes of every projectile of a list. */
 void Projectiles_DrawClsn(ProjectileList *pl)
 {
+    int pos;
     KeyedArray *list = pl->list;
     Projectile *e;
 
-    for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
+    for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
         Projectile_DrawClsn(e);
     }
 }
@@ -3722,7 +3773,8 @@ void Player_HitProjectiles(Player *p, Player *owner)
         list->count == 0) {
         return;
     }
-    for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
+    int pos;
+    for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
         int pf = e->facing;
         int pflip = pf != 1;
         int dx, dy, x, y;
@@ -3784,7 +3836,8 @@ void Projectiles_HitPlayer(Player *owner, Player *tgt)
     if (tgt->nohit_time > 0 || list->count == 0) {
         return;
     }
-    for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
+    int pos;
+    for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
         HitDef *hd = &e->hitdef;
         int pflip = e->facing != 1;
         int ko = 0, guarded = 0, overridden = 0;
@@ -3864,14 +3917,14 @@ void Projectiles_HitPlayer(Player *owner, Player *tgt)
         y = Ftol(Player_FromLocalCoord(owner, (double)hd->sparkxy[1]) + e->pos.y);
         if (guarded) {
             Player_Guard(tgt, owner, pf, hd);
-            Player_SetPower(owner, *owner->power_ref + hd->guard_getpower);
+            Player_AddPower(owner, hd->guard_getpower);
             Spark_Create(hd->guard_sparkno, owner, x, y, hd->guard_spark_own, pflip, 1);
             owner->proj_contact_id = e->id;
             owner->proj_contact = 1;
             owner->proj_contact_time = 0;
         } else {
             HitDef_Apply(ov, tgt, owner, hd, (float)e->pos.x, (float)e->pos.y, pf, ko);
-            Player_SetPower(owner, *owner->power_ref + hd->getpower);
+            Player_AddPower(owner, hd->getpower);
             if (!overridden && owner->nojugglecheck == 0 && tgt->gethit_fall != 0 && hd->juggle != -1) {
                 entry->juggle -= hd->juggle;
                 hd->juggle = 0;
@@ -3922,10 +3975,11 @@ void Projectiles_HitPlayer(Player *owner, Player *tgt)
 /* 0x00440F50: the hits of the tick: each projectile that hit loses a hit (removed with its hit animation at 0). */
 void Projectiles_ApplyHits(Player *p)
 {
+    int pos;
     KeyedArray *list = ((ProjectileList *)p->projectiles)->list;
     Projectile *e;
 
-    for (e = KeyedArray_First(list); e != NULL; e = KeyedArray_Next(list)) {
+    for (e = KeyedArray_FirstAt(list, &pos); e != NULL; e = KeyedArray_NextAt(list, &pos)) {
         if (e->hit_pending != 0) {
             e->hits--;
             e->miss_time = e->miss_time_next;

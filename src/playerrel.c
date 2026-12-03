@@ -473,9 +473,14 @@ Player **Targets_Find(KeyedArray *targets, int hit_id)
 int Targets_Count(KeyedArray *targets, int hit_id)
 {
     TargetEntry *e;
+    int pos;
     int n = 0;
 
-    for (e = KeyedArray_First(targets); e != NULL; e = KeyedArray_Next(targets)) {
+    /* Port fix: caller-owned iteration. The in-list cursor used here was
+     * shared with the Target/TargetBind loop that evaluates this trigger, so
+     * a NumTarget() parameter moved that loop's position and skipped the
+     * remaining targets. */
+    for (e = KeyedArray_FirstAt(targets, &pos); e != NULL; e = KeyedArray_NextAt(targets, &pos)) {
         if (e->player->gethit_id == hit_id || hit_id == -1) {
             n++;
         }

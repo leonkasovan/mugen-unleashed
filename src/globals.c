@@ -344,7 +344,16 @@ int g_rendererFallbackRequested;
  * same tree): both would be wrong here, the first by exiting and the second by
  * resuming a screen that belongs to a folder no longer selected.
  */
-int g_folderReloadRequested;
+/*
+ * Port fix: this used to be a plain int shared between the UI thread (which
+ * set it) and the engine (which read and cleared it), a data race. It is now
+ * a stub that reports "never requested"; the Android platform layer replaces
+ * it with a check of its mutex-guarded request mailbox.
+ */
+int __attribute__((weak)) Folder_RestartRequested(void)
+{
+    return 0;
+}
 /*
  * Port addition: [Debug] Verbose, the switch for this project's per-event
  * tracing (default off, and absent from a stock mugen.cfg).

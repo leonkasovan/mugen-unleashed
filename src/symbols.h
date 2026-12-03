@@ -328,8 +328,10 @@ extern int g_iniCaseSensitive; /* 0x00504278 */
 extern char g_iniLang[3]; /* 0x0050427c */
 extern int g_quitRequested; /* 0x00504280 */
 /* Port addition: the Android folder picker chose a new tree; tear the engine
- * down and re-run it in this process (main.c). */
-extern int g_folderReloadRequested;
+ * down and re-run it in this process (main.c). The Android platform layer
+ * provides the real check (a mutex-guarded mailbox); other builds link the
+ * weak stub in globals.c, which always answers 0. */
+int Folder_RestartRequested(void);
 /* Port addition (M8): a GL renderer failed to restore; re-run System_Init. */
 /* Port addition (M8): rebuilds video on the recovered renderer. */
 void __cdecl System_ReinitVideo(void);
@@ -917,6 +919,8 @@ void __cdecl ConsoleView_LoadFont(ConsoleView *v);
 /* 0x0042ebc0 */ int __cdecl LuaMugen_ToggleClsnDisplay(struct lua_State *L);
 /* 0x0042ebf0 */ int __cdecl LuaMugen_ToggleTrainingMode(struct lua_State *L);
 /* 0x0042ec00 */ int __cdecl Lua_LogError(struct lua_State *L);
+/* Port addition: the message of a Lua error value without raising (luaapi.c). */
+const char *Lua_ErrorMessage(struct lua_State *L, int idx);
 /* 0x0042ec20 */ int __cdecl Lua_Panic(struct lua_State *L);
 /* 0x0042ec40 */ int __cdecl Lua_PushVector(struct lua_State *L, double x, double y, double z, double unit, int type, int pad);
 /* 0x0042ed20 */ int __cdecl Lua_ReadVector(struct lua_State *L, Coord *out);
@@ -1625,7 +1629,7 @@ int __cdecl Pads_ControllerCount(void);
 /* 0x00478540 */ int __cdecl LuaTable_GetRemapPal(struct lua_State *L);
 /* 0x004785a0 */ int __cdecl LuaTable_GetIntAt(struct lua_State *L, int index, int *out);
 /* 0x00478610 */ int __cdecl CmdState_AddInput(unsigned int key, CmdState *st, InputBuf *buf, unsigned int frame);
-/* 0x004787e0 */ int __cdecl CmdState_Update(const CmdSet *cmds, unsigned char *active, CmdState *st, unsigned int frame, unsigned int type_mask);
+/* 0x004787e0 */ int __cdecl CmdState_Update(const CmdSet *cmds, unsigned char *active, int32_t *active_frame, CmdState *st, unsigned int frame, unsigned int type_mask);
 /* 0x00478900 */ unsigned int __cdecl Input_GetHeld(const InputBuf *buf);
 /* 0x004789a0 */ unsigned int __cdecl Cmd_KeyFromInput(unsigned int code);
 /* 0x00478a50 */ int __cdecl CmdStep_Match(unsigned int keys, const CmdState *st, int i);
