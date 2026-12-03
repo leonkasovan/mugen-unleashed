@@ -369,15 +369,16 @@ SpriteSet *Sff1_Load(const Sff1Header *hdr, Stream *s)
         g_outOfMemory = 1;
         return NULL;
     }
-    /* The set leaks when these fail. */
     if (image_count > 0) {
         set->sprites = KeyedArray_Create(image_count, sizeof(Sprite));
         if (set->sprites == NULL) {
+            SpriteSet_Free(set);    /* Port fix: was leaked. */
             return NULL;
         }
     }
     set->palettes = KeyedArray_Create(1, sizeof(Palette));
     if (set->palettes == NULL) {
+        SpriteSet_Free(set);        /* Port fix: was leaked. */
         return NULL;
     }
     offset = hdr->first_offset;
@@ -414,6 +415,19 @@ SpriteSet *Sff1_Load(const Sff1Header *hdr, Stream *s)
             }
         } else {
             KeyedArray *sprites = set->sprites;
+            /*
+             * Port fix: the link index comes from the file, and a link to a
+             * slot that was never stored used to be read as an element
+             * anyway. The record is skipped instead -- the rest of the file
+             * still loads, which is what a caller of the original saw.
+             */
+            if (sprites == NULL || sub.link < 0 || sub.link >= sprites->count ||
+                !sprites->slots[sub.link].used) {
+                MatchLog_Printf(SFF_LOG_ERROR, "SFF v1: link %i of sprite %i,%i is invalid; skipped\n",
+                                (int)sub.link, (int)sub.group, (int)sub.number);
+                offset = sub.next_offset;
+                continue;
+            }
             spr = *(const Sprite *)(sprites->data + sub.link * sprites->elem_size);
             spr.owns_rows = 0;
             spr.owns_pixels = 0;
@@ -471,6 +485,7 @@ SpriteSet *Sff1_LoadSelected(Stream *s, const Sff1Header *hdr, const int *select
     }
     set->palettes = KeyedArray_Create(1, sizeof(Palette));
     if (set->palettes == NULL) {
+        SpriteSet_Free(set);        /* Port fix: was leaked. */
         return NULL;
     }
     offset = hdr->first_offset;
@@ -604,6 +619,27 @@ static void Sff2_LinkPalette(SpriteSet *set, Sprite *spr, const Sff2SpriteNode *
     }
 }
 
+/* Whether [offset, offset + size) lies inside a block of the given size. */
+static int Sff2_SpanFits(unsigned int offset, unsigned int size, unsigned int block)
+{
+    return offset <= block && size <= block - offset;
+}
+
+/*
+ * Port fix: the runtime slot of the sprite that file node `index` was stored
+ * in. With a full load the slot equals the file index. With a partial load
+ * only the selected sprites are stored, in file order, so a link to an
+ * earlier file index maps to the number of selected nodes before it. Returns
+ * -1 when that node was not stored (its link chain cannot be resolved).
+ */
+static int Sff2_RuntimeSlot(const Sff2LoadState *state, unsigned int index)
+{
+    if (state == NULL || !state[index].is_selected) {
+        return -1;
+    }
+    return (int)state[index].runtime_slot;
+}
+
 /*
  * 0x004680F0: sprites of a v2.x file: all of them when select is empty, else
  * the selected ones (palettes are always loaded). With everything selected
@@ -618,7 +654,13 @@ static void Sff2_LinkPalette(SpriteSet *set, Sprite *spr, const Sff2SpriteNode *
 SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
 {
     Sff2SpriteNode *sprite_nodes = NULL;
+    Sff2LoadState *load_state = NULL;
     Sff2PaletteNode *pal_nodes = NULL;
+    /* Port addition: records the checks below rejected. They are skipped
+     * rather than failing the load, so a file with one bad entry still
+     * yields its good sprites (the original loaded the file too). */
+    unsigned char *bad_pal = NULL;
+    unsigned char *bad_spr = NULL;
     unsigned int data_pos = 0;
     int load_all = select[0] == SFF_SELECT_END;
     int v200 = hdr->version == SFF_VERSION_200;
@@ -680,20 +722,100 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
         }
     }
 
+    /*
+     * Port fix: every span a v2 file names is validated against the block it
+     * claims to live in before anything is read or indexed with it. The
+     * original trusted data_offset/data_size, the link index and the v2.00
+     * palette size straight from the file.
+     *
+     *  - palette records must lie inside ldata, and a v2.00 record must hold
+     *    every colour it declares;
+     *  - palette links must name an earlier record (links are resolved from
+     *    the slots already filled, which are file order);
+     *  - sprite data must lie inside ldata (or tdata), and the selected
+     *    data block must not overflow its size counter;
+     *  - sprite links must name an earlier record.
+     */
+    if (hdr->palette_count != 0) {
+        bad_pal = calloc(hdr->palette_count, 1);
+        if (bad_pal == NULL) {
+            g_outOfMemory = 1;
+            goto fail_nodes;
+        }
+    }
+    if (hdr->sprite_count != 0) {
+        bad_spr = calloc(hdr->sprite_count, 1);
+        if (bad_spr == NULL) {
+            g_outOfMemory = 1;
+            goto fail_nodes;
+        }
+    }
+    for (i = 0; i < hdr->palette_count; i++) {
+        const Sff2PaletteNode *node = &pal_nodes[i];
+        if (node->data_size != 0) {
+            if (!Sff2_SpanFits(node->data_offset, node->data_size, hdr->ldata_size) ||
+                (v200 && (uint64_t)node->ncolors * 4u > node->data_size)) {
+                MatchLog_Printf(SFF_LOG_ERROR, "SFF v2: palette %i,%i has an invalid record; skipped\n",
+                                (int)node->group, (int)node->number);
+                bad_pal[i] = 1;
+            }
+        } else if (node->link >= i) {
+            MatchLog_Printf(SFF_LOG_ERROR, "SFF v2: palette %i,%i links forward or to itself; skipped\n",
+                            (int)node->group, (int)node->number);
+            bad_pal[i] = 1;
+        }
+    }
+    for (i = 0; i < hdr->sprite_count; i++) {
+        const Sff2SpriteNode *node = &sprite_nodes[i];
+        if (node->data_size != 0) {
+            int in_tdata = (node->flags & SFF2_SPRITE_TDATA) != 0;
+            if (!Sff2_SpanFits(node->data_offset, node->data_size,
+                               in_tdata ? hdr->tdata_size : hdr->ldata_size)) {
+                MatchLog_Printf(SFF_LOG_ERROR, "SFF v2: sprite %i,%i data lies outside its block; skipped\n",
+                                (int)node->group, (int)node->number);
+                bad_spr[i] = 1;
+            }
+        } else if (node->link >= i) {
+            MatchLog_Printf(SFF_LOG_ERROR, "SFF v2: sprite %i,%i links forward or to itself; skipped\n",
+                            (int)node->group, (int)node->number);
+            bad_spr[i] = 1;
+        }
+    }
+
     /* Size of the data block: the whole ldata, or the palettes and selected ldata sprites. */
     if (load_all) {
         data_size = hdr->ldata_size;
     } else {
+        /* Port addition: the selection map for the partial load. */
+        load_state = calloc(hdr->sprite_count != 0 ? hdr->sprite_count : 1, sizeof(Sff2LoadState));
+        if (load_state == NULL) {
+            g_outOfMemory = 1;
+            goto fail_nodes;
+        }
         data_size = 0;
         for (i = 0; i < hdr->palette_count; i++) {
+            if (bad_pal[i]) {
+                continue;
+            }
+            if (pal_nodes[i].data_size > UINT_MAX - data_size) {
+                goto fail_nodes;
+            }
             data_size += pal_nodes[i].data_size;
         }
         for (i = 0; i < hdr->sprite_count; i++) {
-            const Sff2SpriteNode *node = &sprite_nodes[i];
+            Sff2SpriteNode *node = &sprite_nodes[i];
             const int *p;
             for (p = select; p[0] != SFF_SELECT_END; p += 2) {
                 if (node->group == p[0] && node->number == p[1]) {
+                    if (bad_spr[i]) {
+                        break;
+                    }
+                    load_state[i].is_selected = 1;
+                    load_state[i].runtime_slot = (unsigned int)set->sprites->count;
                     if (!(node->flags & SFF2_SPRITE_TDATA)) {
+                        if (node->data_size > UINT_MAX - data_size) {
+                            goto fail_nodes;
+                        }
                         data_size += node->data_size;
                     }
                     break;
@@ -701,11 +823,13 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
             }
         }
     }
-    data = malloc(data_size);
+    /* Empty data blocks need no buffer (and calloc(1, 0) may return NULL). */
+    data = data_size != 0 ? calloc(1, data_size) : NULL;
     set->data = data;
     /* Port addition (SFF memory plan, P1): let SpriteSet_MemUse report it. */
     SpriteSet_SetDataSourceSize(set, data_size);
-    if (data == NULL) {
+    if (data == NULL && data_size != 0) {
+        g_outOfMemory = 1;
         goto fail_nodes;
     }
     if (load_all) {
@@ -713,13 +837,16 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
         if (pos != Stream_Tell(s)) {
             Stream_Seek(s, pos, SEEK_SET);
         }
-        if (Stream_Read(data, hdr->ldata_size, 1, s) < 1) {
+        if (hdr->ldata_size != 0 && Stream_Read(data, hdr->ldata_size, 1, s) < 1) {
             goto fail_nodes;
         }
     }
 
     for (i = 0; i < hdr->palette_count; i++) {
         const Sff2PaletteNode *node = &pal_nodes[i];
+        if (bad_pal[i]) {
+            continue;
+        }
         if (node->data_size != 0) {
             unsigned int at;
             if (!load_all) {
@@ -750,7 +877,8 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
         } else {
             KeyedArray *palettes = set->palettes;
             const Palette *src = (const Palette *)(palettes->data + node->link * palettes->elem_size);
-            if (src == NULL) {
+            /* The span check above proved link < i, so the slot is filled. */
+            if (node->link >= palettes->count || !palettes->slots[node->link].used) {
                 goto fail_nodes;
             }
             pal = *src;
@@ -762,25 +890,22 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
     }
     if (pal_nodes != NULL) {
         free(pal_nodes);
+        pal_nodes = NULL;
     }
 
     for (i = 0; i < hdr->sprite_count; i++) {
         const Sff2SpriteNode *node = &sprite_nodes[i];
-        if (!load_all) {
-            const int *p;
-            for (p = select;; p += 2) {
-                if (p[0] == SFF_SELECT_END) {
-                    goto next_sprite;
-                }
-                if (node->group == p[0] && node->number == p[1]) {
-                    break;
-                }
-            }
+        if (bad_spr[i]) {
+            goto next_sprite;
+        }
+        if (!load_all && !load_state[i].is_selected) {
+            goto next_sprite;
         }
         if (node->data_size != 0) {
             if (node->flags & SFF2_SPRITE_TDATA) {
                 void *buf = malloc(node->data_size);
                 if (buf == NULL) {
+                    g_outOfMemory = 1;
                     goto fail_sprites;
                 }
                 Stream_Seek(s, (long)(node->data_offset + hdr->tdata_offset), SEEK_SET);
@@ -795,10 +920,9 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
                                  ((Sff_DecodeOnLoad(node) || (g_gfxFlags & 1) == 0) ? SPRITE_INIT_DECODE : 0),
                                  &spr, node->format, buf, node->data_size,
                                  (short)node->w, (short)node->h, node->depth, node->x, node->y)) {
-                    free(NULL);
-                    SpriteSet_Free(set);
-                    free(sprite_nodes);
-                    return NULL;
+                    /* Port fix: the buffer used to be leaked here (free(NULL)). */
+                    free(buf);
+                    goto fail_sprites;
                 }
                 free(buf);
             } else {
@@ -826,10 +950,21 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
             Sff2_LinkPalette(set, &spr, node, hdr);
         } else {
             KeyedArray *sprites = set->sprites;
-            const Sprite *src = (const Sprite *)(sprites->data + node->link * sprites->elem_size);
-            if (src == NULL) {
-                goto fail_sprites;
+            /* Port fix: a link must name an earlier stored sprite, and the
+             * original file index must be mapped to its runtime slot (partial
+             * loads store only the selected sprites, in selection order). */
+            int slot = Sff2_RuntimeSlot(load_state, i);
+            const Sprite *src;
+            if (load_all) {
+                slot = (int)node->link;     /* every node before i is stored */
             }
+            if (slot < 0 || sprites == NULL || slot >= sprites->count ||
+                !sprites->slots[slot].used) {
+                MatchLog_Printf(SFF_LOG_ERROR, "SFF v2: link %i of sprite %i,%i is invalid; skipped\n",
+                                (int)node->link, (int)node->group, (int)node->number);
+                goto next_sprite;
+            }
+            src = (const Sprite *)(sprites->data + slot * sprites->elem_size);
             spr = *src;
             spr.owns_rows = 0;
             spr.owns_pixels = 0;
@@ -845,6 +980,9 @@ SpriteSet *Sff2_Load(Stream *s, const Sff2Header *hdr, const int *select)
     if (sprite_nodes != NULL) {
         free(sprite_nodes);
     }
+    free(load_state);
+    free(bad_pal);
+    free(bad_spr);
     Stream_Seek(s, start, SEEK_SET);
     return set;
 
@@ -855,11 +993,17 @@ fail_nodes:
     if (pal_nodes != NULL) {
         free(pal_nodes);
     }
+    free(load_state);
+    free(bad_pal);
+    free(bad_spr);
     SpriteSet_Free(set);
     return NULL;
 
 fail_sprites:
     free(sprite_nodes);
+    free(load_state);
+    free(bad_pal);
+    free(bad_spr);
     SpriteSet_Free(set);
     return NULL;
 }

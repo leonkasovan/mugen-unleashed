@@ -109,6 +109,18 @@ typedef struct Sff2SpriteNode {
 MUGEN_ASSERT_OFFSET(Sff2SpriteNode, data_offset, 0x10);
 MUGEN_ASSERT_SIZE(Sff2SpriteNode, 0x1C);
 
+/*
+ * Port addition: loader state for a partial (selected) load, kept beside the
+ * file records instead of inside them so the record's 0x1C layout -- which
+ * the 32-bit reference build asserts -- is unchanged. A linked node resolves
+ * its file-index link through this: only selected nodes are stored, so the
+ * file index is not the sprite-table slot.
+ */
+typedef struct Sff2LoadState {
+    unsigned char is_selected;      /* the selection asked for this node */
+    unsigned int runtime_slot;      /* sprite-table slot it was stored in */
+} Sff2LoadState;
+
 /* v2 palette node. */
 typedef struct Sff2PaletteNode {
     unsigned short group;           /* 0x00 */

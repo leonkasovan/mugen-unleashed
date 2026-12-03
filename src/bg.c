@@ -147,8 +147,7 @@ Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Ani
         return NULL;
     }
     SpriteShader_Load(bg, ini, dir, NULL);
-    strcpy(group, name);
-    strcat(group, "def");
+    snprintf(group, sizeof(group), "%sdef", name);
     has_definition = Ini_SelectGroup(ini, group) != -1;
     if (!has_definition
 #ifdef MUGEN_VIDEO_BG
@@ -161,7 +160,11 @@ Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Ani
     }
     s = has_definition ? Ini_GetValue(ini, "spr") : NULL;
     if (s != NULL) {
-        Path_Join(s, dir, group);
+        if (!Path_JoinChecked(s, dir, group, sizeof(group))) {
+            MatchLog_Printf(3, "Sprite file name is too long: %s\n", s);
+            Bg_Free(bg);
+            return NULL;
+        }
         bg->sprites = Sff_Load(group);
         if (bg->sprites == NULL) {
             MatchLog_Printf(3, "Error reading sprite %s\n", s);

@@ -1125,14 +1125,16 @@ int Match_LoadTeamFaces(void)
             char path[0x200];
             Ini *ini;
 
-            Path_Join(info->def_file, info->dir, path);
+            g = g_game;
+            Path_JoinChecked(info->def_file, info->dir, path, sizeof(path));
             ini = Ini_Open(path);
             g = g_game;
             if (ini != NULL) {
                 const char *spr;
                 path[0] = '\0';
                 if (Ini_SelectGroup(ini, "Files") != -1 && (spr = Ini_GetValue(ini, "sprite")) != NULL) {
-                    Path_Join(spr, g_game->char_info[t->members[m].slots[0].char_index].dir, path);
+                    Path_JoinChecked(spr, g_game->char_info[t->members[m].slots[0].char_index].dir,
+                                     path, sizeof(path));
                 }
                 Ini_Free(ini);
                 if (path[0] != '\0') {

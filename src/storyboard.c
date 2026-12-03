@@ -310,13 +310,14 @@ Storyboard *Storyboard_Parse(const char *dir, Ini *ini)
     }
     sb->scale_y = 1.0f;
     sb->scale_x = 1.0f;
-    strcpy(sb->dir, dir);
+    /* Port fix: strcpy into a fixed field, truncated to fit. */
+    snprintf(sb->dir, sizeof(sb->dir), "%s", dir);
 
     if (has_definition) {
         /* [SceneDef] */
         value = Ini_GetValue(ini, "spr");
         if (value != NULL) {
-            Path_Join(value, dir, buf.path);
+            Path_JoinChecked(value, dir, buf.path, sizeof(buf.path));
             sb->sprites = Sff_Load(buf.path);
             if (sb->sprites == NULL) {
                 sprintf(g_libraryErrorText, "Error reading sprite %s", value);
@@ -329,7 +330,7 @@ Storyboard *Storyboard_Parse(const char *dir, Ini *ini)
         }
         value = Ini_GetValue(ini, "snd");
         if (value != NULL) {
-            Path_Join(value, dir, buf.path);
+            Path_JoinChecked(value, dir, buf.path, sizeof(buf.path));
             sb->snd = Snd_Load(buf.path);
             if (sb->snd == NULL) {
                 sprintf(g_libraryErrorText, "Error reading sound %s", value);
@@ -447,8 +448,13 @@ Storyboard *Storyboard_Parse(const char *dir, Ini *ini)
             cur.bgm_change = 1;
             cur.bgm.path[0] = '\0';
             if (Bgm_ReadInfo(ini, "bgm", &cur.bgm)) {
-                strcpy(buf.path, cur.bgm.path);
-                Path_Join(buf.path, dir, cur.bgm.path);
+                if (strlen(cur.bgm.path) >= sizeof(buf.path)) {
+                    Log_Printf("Storyboard: BGM path is too long: %.200s\n", cur.bgm.path);
+                    cur.bgm_change = 0;
+                } else {
+                    strcpy(buf.path, cur.bgm.path);
+                    Path_Join(buf.path, dir, cur.bgm.path);
+                }
             }
         }
         value = Ini_GetValue(ini, "fadein.time");

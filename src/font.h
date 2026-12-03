@@ -77,4 +77,7 @@ typedef struct FntMap {
 } FntMap;
 MUGEN_ASSERT_SIZE(FntMap, 0x404);
 
+/* Port addition: whether a glyph rectangle is inside an image's pixels. */
+int Font_GlyphInside(const Sprite *image, int x, int w, int bytes);
+
 #endif /* MUGEN_FONT_H */

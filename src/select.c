@@ -561,7 +561,7 @@ int Select_LoadDef(void)
                 size_t used = strlen(file);
                 snprintf(file + used, sizeof(file) - used, ".def");
             }
-            Path_Join(file, dir, tmp);
+            Path_JoinChecked(file, dir, tmp, sizeof(tmp));
             def = Select_OpenIni(tmp);
             if (def == NULL) {
                 Log_Printf("\n  Error reading character file: %s\n", tmp);
@@ -655,7 +655,7 @@ int Select_LoadDef(void)
         }
         tmp[0] = '\0';
         strncat(tmp, value, 0x1FF);
-        Path_Join(tmp, dir, sprite_path);
+        Path_JoinChecked(tmp, dir, sprite_path, sizeof(sprite_path));
         cell->char_index = g_game->char_count;
         if (ci->pal_mask == 0) {
             for (k = 0; k < SELECT_PAL_COUNT; k++) {

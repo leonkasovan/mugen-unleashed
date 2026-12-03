@@ -556,8 +556,12 @@ Font *Font_Load(const char *path, int height)
             n--;
         }
         n++;
+        if ((size_t)n >= sizeof(dir)) {
+            Stream_Close(s);
+            return NULL;
+        }
         if (n > 0) {
-            strncpy(dir, path, n);
+            strncpy(dir, path, (size_t)n);
         }
         dir[n] = '\0';
     }
@@ -593,10 +597,11 @@ Font *Font_LoadStream(Stream *s, const char *dir, int height)
 
 /*
  * Locals of Font_LoadFnt1 in the layout of the original stack frame (from
- * esp + 0x10 on). "[Map]" lines index map.x and map.w with their character
- * unchecked: characters 128..255 (and negative ones, from bytes >= 0x80) as
- * well as "0x" codes >= 0x80 reach the neighbouring locals. FntFrame_Slot
- * reproduces those accesses inside the frame.
+ * esp + 0x10 on). The original indexed map.x and map.w with the character of
+ * a "[Map]" line unchecked, so characters 128..255 (bytes >= 0x80 read as a
+ * signed char) and "0x" codes >= 0x80 reached the neighbouring locals. The
+ * frame layout is kept because the stream, palette and width fields are real
+ * state; the out-of-range accesses themselves are now bounds-checked.
  */
 typedef struct FntFrame {
     int unused_00[4];           /* 0x000 */
@@ -617,60 +622,44 @@ MUGEN_ASSERT_OFFSET(FntFrame, src_pal, 0x430);
 MUGEN_ASSERT_SIZE(FntFrame, 0x854);
 
 /*
- * Offset of map.x and map.w inside the frame.
- *
- * PORTABILITY FIX: these used to be the literal 0x02C / 0x22C, which are their
- * offsets in the ORIGINAL 32-bit build (FntMap sits at 0x028 there). This
- * struct also contains pointers and a `long`, so on a 64-bit build FntMap moves
- * to 0x38 and the two literals point 16 bytes -- four ints -- before the real
- * arrays.
- *
- * The symptom was text drawn from the wrong glyph: "[Map]" columns were written
- * into map.x[c - 4], so Font_SplitGlyphs cut character c from the column of
- * c + 4 and the main menu's "ARCADE" rendered as "EVGEHI". Every 64-bit target
- * (linux-arm64, linux-x64, win64) had it, with the Software and the OpenGL
- * renderer alike, because the frame is shared; the 32-bit MSVC build was
- * unaffected, which is why it only ever showed up off win32.
- *
- * Deriving them from the real layout gives 0x02C / 0x22C on 32-bit -- exactly
- * what the original had -- and the true offsets everywhere else, so the
- * out-of-range indexing quirk above still lands in the neighbouring frame
- * slots on both.
+ * Port fix: "[Map]" entries are written into the glyph arrays only, with the
+ * character range checked first. The original computed the address as
+ * frame + 0x02C + c * 4, so a character of 128 or more -- a byte >= 0x80 read
+ * as a signed char, or a "0x" code -- landed in whatever followed map.x or
+ * map.w: the live Stream pointer, the palette, or the width table itself. The
+ * slot helpers below reproduced that access inside FntFrame, but FntFrame
+ * holds live pointers and palettes, so this is now a pure bounds check.
  */
-#define FNT_FRAME_X ((int)(offsetof(FntFrame, map) + offsetof(FntMap, x)))
-#define FNT_FRAME_W ((int)(offsetof(FntFrame, map) + offsetof(FntMap, w)))
-
-/*
- * Element index of the frame array at offset base, with the original's 32-bit
- * address arithmetic. Outside the frame the original wrote to unused stack
- * below it, or to the security cookie and saved registers above it (which
- * ends the process); such writes are dropped here and such reads give 0.
- */
-static int *FntFrame_Slot(FntFrame *f, int base, unsigned int index)
-{
-    int offset = (int)((unsigned int)base + index * 4u);
-
-    if (offset < 0 || offset > (int)sizeof(FntFrame) - 4) {
-        return NULL;
-    }
-    return (int *)((char *)f + offset);
-}
+#define FNT_FRAME_X ((int)offsetof(FntFrame, map) + (int)offsetof(FntMap, x))
+#define FNT_FRAME_W ((int)offsetof(FntFrame, map) + (int)offsetof(FntMap, w))
 
 static void FntFrame_Set(FntFrame *f, int base, unsigned int index, int value)
 {
-    int *slot = FntFrame_Slot(f, base, index);
-
-    if (slot != NULL) {
-        *slot = value;
+    if (index >= FNT_MAP_SIZE) {
+        return;
+    }
+    if (base == FNT_FRAME_X) {
+        f->map.x[index] = value;
+    } else if (base == FNT_FRAME_W) {
+        f->map.w[index] = value;
     }
 }
 
 static int FntFrame_Get(FntFrame *f, int base, unsigned int index)
 {
-    int *slot = FntFrame_Slot(f, base, index);
-
-    return slot != NULL ? *slot : 0;
+    if (index >= FNT_MAP_SIZE) {
+        return 0;
+    }
+    if (base == FNT_FRAME_X) {
+        return f->map.x[index];
+    }
+    if (base == FNT_FRAME_W) {
+        return f->map.w[index];
+    }
+    return 0;
 }
+
+static int Font_DetachImage(SpriteSet *set);
 
 /*
  * 0x0046D260: loads a FNT v1 font from s, positioned after hdr. The PCX
@@ -682,7 +671,10 @@ static int FntFrame_Get(FntFrame *f, int base, unsigned int index)
  * colours, taken from its end, and the image pixels are rebased to them.
  * The glyphs are then cut out by Font_SplitGlyphs.
  *
- * Quirks kept: map characters outside 0..127 (see FntFrame); the locals the
+ * Port fix: map characters outside 0..127 are ignored instead of written
+ * into neighbouring locals (see FntFrame).
+ *
+ * Quirks kept: the locals the
  * original leaves uninitialised (nscan before the first line, the unused
  * frame slots and the image palette copy before it is made) start at 0 here,
  * where the original has stack garbage; the parsed text leaks on errors after "[Def]" was found, and
@@ -716,6 +708,14 @@ Font *Font_LoadFnt1(Stream *s, const FntHeader *hdr)
         free(font);
         return NULL;
     }
+    /* Port fix: the image is canvas immediately after this point ("the image
+     * pixels are rebased"), so it is given an owning, allocated copy here. A
+     * lazily decoded or memory-mapped sprite would otherwise be written
+     * through a pointer the loader does not own. */
+    if (!Font_DetachImage(font->sprites)) {
+        Font_Free(font);
+        return NULL;
+    }
     font->type = FONT_TYPE_BITMAP;
     font->variable = 1;
     Stream_Seek(s, hdr->text_offset + base, SEEK_SET);
@@ -739,7 +739,7 @@ Font *Font_LoadFnt1(Stream *s, const FntHeader *hdr)
         unsigned int code;
         int i = 2;
 
-        f.code = (unsigned int)(int)(signed char)line[0];
+        f.code = (unsigned int)(unsigned char)line[0];
         code = f.code;
         if (line[1] == '\0') {
             f.nscan = 0;
@@ -755,7 +755,7 @@ Font *Font_LoadFnt1(Stream *s, const FntHeader *hdr)
             }
             code = f.code;
         }
-        if (code <= 0x7F) {
+        if (code < FNT_MAP_SIZE) {
             f.nscan = sscanf(line + i, "%i %i", &f.map.x[code], &f.map.w[code]);
             code = f.code;
         }
@@ -839,6 +839,46 @@ fail:
     return NULL;
 }
 
+/* Port addition: makes sprite (0, 0) of set an owning copy of its raw
+ * pixels, so FNT v1's palette rebasing can modify them. */
+static int Font_DetachImage(SpriteSet *set)
+{
+    Sprite image;
+    int size;
+    void *copy;
+
+    if (set == NULL || set->sprites == NULL || set->sprites->count == 0) {
+        return 0;
+    }
+    image = *(const Sprite *)(set->sprites->data);
+    if (image.format != SPRITE_FORMAT_RAW || image.pixels == NULL) {
+        return 0;
+    }
+    if (image.owns_pixels && image.pixels_size > 0) {
+        return 1;
+    }
+    size = image.w * ((image.bpp + 7) >> 3) * image.h;
+    if (image.w <= 0 || image.h <= 0 || image.bpp <= 0 ||
+        (size_t)image.w > (size_t)INT_MAX / (size_t)((image.bpp + 7) >> 3) / (size_t)image.h) {
+        return 0;
+    }
+    copy = malloc((size_t)size);
+    if (copy == NULL) {
+        g_outOfMemory = 1;
+        return 0;
+    }
+    memcpy(copy, image.pixels, (size_t)size);
+    image.pixels = copy;
+    image.pixels_size = size;
+    image.owns_pixels = 1;
+    if (image.rows == NULL && !Sprite_InitRows(&image)) {
+        free(copy);
+        return 0;
+    }
+    *(Sprite *)(set->sprites->data) = image;
+    return 1;
+}
+
 /*
  * 0x0046D700: cuts the glyphs of a FNT v1 font out of its image (sprite
  * (0, 0), which must be raw pixels): characters 1..127 with a width become
@@ -868,20 +908,38 @@ int Font_SplitGlyphs(Font *font, const FntMap *map)
     }
     h = image->h;
     bytes = (image->bpp + 7) >> 3;
+    if (h <= 0 || bytes <= 0) {
+        return 0;
+    }
     for (i = 1; i < FNT_MAP_SIZE; i++) {
         int w = map->w[i];
 
         if (w > 0) {
-            int size = w * bytes * h;
-            void *pixels = calloc(1, size);
+            size_t size;
+            void *pixels;
             Sprite glyph;
 
+            /* Port fix: w, x and h come from the file, so the destination
+             * size is checked before it is computed, and the source span a
+             * glyph reads is checked against the image before copying. A
+             * glyph that would run past the image is rejected with a log
+             * line instead of reading neighbouring memory. */
+            if ((size_t)w > (size_t)INT_MAX / (size_t)bytes / (size_t)h) {
+                MatchLog_Printf(FONT_LOG_ERROR, "Font glyph %i is too large (%i x %i)\n", i, w, h);
+                continue;
+            }
+            size = (size_t)w * (size_t)bytes * (size_t)h;
+            if (!Font_GlyphInside(image, map->x[i], w, bytes)) {
+                MatchLog_Printf(FONT_LOG_ERROR, "Font glyph %i starts outside its image\n", i);
+                continue;
+            }
+            pixels = calloc(1, size);
             if (pixels == NULL) {
                 g_outOfMemory = 1;
                 return 0;
             }
             Font_CopyGlyph(image, pixels, map->x[i], w);
-            if (!Sprite_Init(SPRITE_INIT_OWN, &glyph, SPRITE_FORMAT_RAW, pixels, size, w, h, image->bpp, 0, 0)) {
+            if (!Sprite_Init(SPRITE_INIT_OWN, &glyph, SPRITE_FORMAT_RAW, pixels, (int)size, w, h, image->bpp, 0, 0)) {
                 return 0;
             }
             if (!SpriteSet_AddSprite(font->sprites, &glyph, 0, i)) {
@@ -896,11 +954,27 @@ int Font_SplitGlyphs(Font *font, const FntMap *map)
     return 1;
 }
 
+/* Port addition: whether columns x .. x + w - 1 of every row of image are
+ * inside image->pixels. Rejects a negative origin, a column past the width
+ * and a last row that would end past the pixel buffer. */
+int Font_GlyphInside(const Sprite *image, int x, int w, int bytes)
+{
+    int row;
+    size_t end;
+
+    if (image == NULL || image->pixels == NULL || image->rows == NULL ||
+        image->pixels_size <= 0 || x < 0 || w <= 0 || bytes <= 0 ||
+        image->w <= 0 || image->h <= 0 || x > image->w - w) {
+        return 0;
+    }
+    row = image->h - 1;
+    end = (size_t)image->rows[row] + (size_t)bytes * (size_t)x + (size_t)bytes * (size_t)w;
+    return image->rows[row] >= 0 && end <= (size_t)image->pixels_size;
+}
+
 /*
  * 0x0046D8C0: copies the columns x .. x + w - 1 of every row of image to dst.
- * Quirk kept: no bounds check; columns past the right edge come from the next
- * row, or from beyond the image buffer on the last row (font/f-6x8f.fnt's '|'
- * reads one byte past it).
+ * The caller has checked the span with Font_GlyphInside.
  */
 void Font_CopyGlyph(const Sprite *image, void *dst, int x, int w)
 {
@@ -990,8 +1064,31 @@ Font *Font_LoadDef(Stream *s, const char *dir, int height)
     Ini_Scanf(ini, "spacing", "%i,%i", &font->spacing_x, &font->spacing_y);
     Ini_Scanf(ini, "offset", "%i,%i", &font->offset_x, &font->offset_y);
     Ini_Scanf(ini, "blend", "%i", &font->blend);
+    if (font->size_h < 0 || font->size_w < 0) {
+        /* Port fix: a negative metric is not a usable size and SDL_ttf
+         * rejects it. It is clamped to 0 here, which the scaling below and
+         * the caller's height fallback already handle, so the font still
+         * loads instead of failing the whole motif. */
+        MatchLog_Printf(FONT_LOG_ERROR, "Negative font size %i,%i treated as 0\n",
+                        font->size_w, font->size_h);
+        if (font->size_h < 0) {
+            font->size_h = 0;
+        }
+        if (font->size_w < 0) {
+            font->size_w = 0;
+        }
+    }
     if (height > 0 && font->type == FONT_TYPE_TRUETYPE) {
-        font->size_w = font->size_w * height / font->size_h;
+        /* Port fix: an absent or zero [Def] size used to divide by
+         * size_h == 0 here. The requested height becomes both dimensions
+         * when no source size is available, so the glyphs are square at
+         * the requested size; otherwise the width keeps its aspect of the
+         * declared size. The product is 64-bit, so it cannot overflow. */
+        if (font->size_h == 0 || font->size_w == 0) {
+            font->size_w = height;
+        } else {
+            font->size_w = (int)(((long long)font->size_w * height) / font->size_h);
+        }
         if (font->size_w < 1) {
             font->size_w = 1;
         }
@@ -1001,7 +1098,7 @@ Font *Font_LoadDef(Stream *s, const char *dir, int height)
     if (file == NULL) {
         goto fail;
     }
-    Path_Join(file, dir, path);
+    Path_JoinChecked(file, dir, path, sizeof(path));
     if (font->type == FONT_TYPE_BITMAP) {
         font->sprites = Sff_Load(path);
         if (font->sprites == NULL) {
@@ -1011,7 +1108,7 @@ Font *Font_LoadDef(Stream *s, const char *dir, int height)
     } else if (font->type == FONT_TYPE_TRUETYPE) {
         font->ttf = TTF_OpenFont(path, font->size_h);
         if (font->ttf == NULL && g_systemFontDirPtr != NULL) {
-            Path_Join(file, g_systemFontDirPtr, path);
+            Path_JoinChecked(file, g_systemFontDirPtr, path, sizeof(path));
             font->ttf = TTF_OpenFont(path, font->size_h);
         }
         if (font->ttf == NULL) {
@@ -1270,7 +1367,7 @@ void Fonts_Load(Ini *ini, Font **fonts, const char *const *dirs)
             const char *const *dir;
 
             for (dir = dirs; *dir != NULL; dir++) {
-                Path_Join(file, *dir, key);
+                Path_JoinChecked(file, *dir, key, sizeof(key));
                 *fonts = Font_Load(key, height);
                 if (*fonts != NULL) {
                     break;

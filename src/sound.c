@@ -124,6 +124,18 @@ int Sound_Init(int buffer_log2, int channels, int bits, int mix_channels, int sa
     for (i = 0; i < SOUND_SLOT_COUNT; i++) {
         g_sndSlots[i].channel = -1;
     }
+    /*
+     * An unknown [Sound] SFXResampleMethod keeps the original's behaviour:
+     * the mixer opens and every WAV fails to decode (Snd_DecodeWav returns
+     * NULL for a method it does not implement). Only the diagnostic is a
+     * port addition, so the cause is visible in mugen.log instead of the
+     * generic "Error loading wave file" line.
+     */
+    if (resample_method != SND_RESAMPLE_SDL && resample_method != SND_RESAMPLE_LIBRESAMPLE) {
+        MatchLog_Printf(3, "Unsupported SFXResampleMethod %d; WAV files will not decode "
+                           "(expected %d or %d)\n",
+                        resample_method, SND_RESAMPLE_SDL, SND_RESAMPLE_LIBRESAMPLE);
+    }
     g_sndResampleMethod = resample_method;
     if (resample_method == SND_RESAMPLE_LIBRESAMPLE) {
         resample_init(resample_quality == 0, resample_quality == 1);
@@ -646,13 +658,18 @@ Snd *Snd_Load(const char *path)
         fseek(fp, 0, SEEK_END);
         size = ftell(fp);
         fseek(fp, pos, SEEK_SET);
-        buf = malloc(size);
-        /* fread returns 0 or 1 here, never -1: read errors go unnoticed. */
-        if (buf == NULL || fread(buf, size, 1, fp) == (size_t)-1) {
+        buf = size > 0 ? malloc(size) : NULL;
+        /* Port fix: compare against the item count requested (1), not -1, so
+         * a short read or an I/O error is rejected instead of handing the
+         * parser a buffer with uninitialised tail bytes. */
+        if (buf == NULL) {
             fclose(fp);
             return NULL;
         }
-        fclose(fp);
+        if (fread(buf, (size_t)size, 1, fp) != 1 || fclose(fp) != 0) {
+            free(buf);
+            return NULL;
+        }
         s = Stream_OpenMemory(buf, size);
         if (s == NULL) {
             free(buf);
@@ -668,6 +685,10 @@ Snd *Snd_Load(const char *path)
             Stream_Close(s);
             return NULL;
         }
+        /* Port fix: Snd_DecodeWav does not set status on success and can
+         * return NULL without setting it; start from a defined value so the
+         * diagnostic below never prints an indeterminate error code. */
+        status = WAV_OK;
         chunk = Snd_DecodeWav(s, &status);
         if (chunk == NULL) {
             MatchLog_Printf(5, "Error loading wave file <%s>: %s\n", path, Wav_StrError(status));
@@ -693,6 +714,9 @@ Snd *Snd_Load(const char *path)
         Stream_Close(s);
         return snd;
     default:
+        /* Port fix: the original returned NULL here without closing the
+         * stream (a file handle or the buffered copy leaked per attempt). */
+        Stream_Close(s);
         return NULL;
     }
 }
@@ -891,24 +915,28 @@ struct Mix_Chunk *Snd_DecodeWavResampled(Stream *s, int *status)
 /*
  * 0x0046F520: decodes the WAV data of s with SDL_mixer, retrying with a
  * cleaned-up copy (Snd_RepairWav) when SDL rejects it. Only file and plain
- * memory streams are supported. *status is 0 even when SDL fails both times.
+ * memory streams are supported.
  *
- * Quirks kept: the first RWops leaks when the repaired copy is used, and
- * both leak when the copy cannot be made; the RWops of the copy is freed
- * after its stream is closed.
+ * Port fix: every RWops is released on every path (the original leaked the
+ * first one when the repaired copy was used, and both when the copy could
+ * not be made), and *status reports failure instead of 0 in that case.
  */
 struct Mix_Chunk *Snd_DecodeWavSDL(Stream *s, int *status)
 {
     long start = Stream_Tell(s);
-    SDL_RWops *rw;
+    SDL_RWops *rw = NULL;
+    SDL_RWops *retry_rw = NULL;
+    Stream *fixed = NULL;
     Mix_Chunk *chunk;
 
     if (s->type == STREAM_FILE) {
         rw = SDL_RWFromFP(s->fp, 0);
     } else if (s->type == STREAM_MEMORY) {
-        int offset = (int)(s->pos - s->begin);
+        size_t offset = (size_t)(s->pos - s->begin);
         long size = Stream_GetSize(s);
-        rw = SDL_RWFromMem(s->pos, size - offset);
+        if (size > 0 && (size_t)size >= offset) {
+            rw = SDL_RWFromMem(s->pos, (int)((size_t)size - offset));
+        }
     } else {
         goto fail;
     }
@@ -917,25 +945,40 @@ struct Mix_Chunk *Snd_DecodeWavSDL(Stream *s, int *status)
     }
     chunk = Mix_LoadWAV_RW(rw, 0);
     if (chunk == NULL) {
-        Stream *fixed = Snd_RepairWav(s);
+        /* Port fix: the first RWops used to be dropped here when the
+         * repaired copy was used (a per-attempt leak). Both RWops are now
+         * released, the repaired stream is always closed, and the original
+         * position is restored before returning. */
+        fixed = Snd_RepairWav(s);
         if (fixed == NULL) {
             goto fail;
         }
-        rw = Stream_ToSDLRWops(fixed);
-        if (rw == NULL) {
+        retry_rw = Stream_ToSDLRWops(fixed);
+        if (retry_rw == NULL) {
             goto fail;
         }
-        chunk = Mix_LoadWAV_RW(rw, 0);
+        chunk = Mix_LoadWAV_RW(retry_rw, 0);
+        SDL_FreeRW(retry_rw);
         Stream_Close(fixed);
     }
     SDL_FreeRW(rw);
     Stream_Seek(s, start, SEEK_SET);
     if (status != NULL) {
-        *status = WAV_OK;
+        *status = chunk != NULL ? WAV_OK : WAV_ERR_UNKNOWN;
     }
     return chunk;
 
 fail:
+    if (retry_rw != NULL) {
+        SDL_FreeRW(retry_rw);
+    }
+    if (fixed != NULL) {
+        Stream_Close(fixed);
+    }
+    if (rw != NULL) {
+        SDL_FreeRW(rw);
+    }
+    Stream_Seek(s, start, SEEK_SET);
     if (status != NULL) {
         *status = WAV_ERR_UNKNOWN;
     }
