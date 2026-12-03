@@ -35,6 +35,7 @@ jobs:
           sh tools/test_memprof_host.sh
           SANITIZE=1 sh tools/test_pcx.sh
           SANITIZE=1 sh tools/test_decompbuffer.sh
+          SANITIZE=1 sh tools/test_pathjoin.sh
           sh tools/test_zoomdiff.sh
           sh tools/test_render_baseline.sh
           sh tools/test_sdl2helpers.sh
@@ -53,6 +54,19 @@ jobs:
           sh tools/test_shader_slots.sh
           sh tools/test_gl_errors.sh
           sh tools/test_model.sh
+      # The Android port's host suite compiles the real Android platform layer
+      # (android_folder.c) plus the engine paths the desktop build cannot reach.
+      # It is not an APK build and needs no NDK; it stopped linking silently
+      # once before this job existed, so it is gated here rather than only
+      # being run by hand.
+      - name: Build and run the Android host suite
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          cmake -S port/android/tests -B build/android-host
+          cmake --build build/android-host -j2
+          ctest --test-dir build/android-host --output-on-failure
       # The Makefile's own STRIPPED rule -- the same strip `make install` copies
       # into install/ -- rather than a `strip` of our own, so the released binary
       # is the one the project's own install path produces. `zip` (not tar) so

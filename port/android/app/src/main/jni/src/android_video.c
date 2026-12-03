@@ -1,6 +1,10 @@
 /* Native Android SDL2 window, renderer and streaming texture. */
 #include "android_platform.h"
+#ifdef __ANDROID__
 #include <android/log.h>
+#else
+#include "android_log_host.h"
+#endif
 #include <stdio.h>
 
 #define ALOG_TAG "mugen"

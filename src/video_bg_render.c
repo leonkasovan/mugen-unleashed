@@ -115,7 +115,12 @@ void VideoBgLayer_Close(struct VideoBgLayer *layer)
 
 void VideoBgLayer_Reset(struct VideoBgLayer *layer)
 {
-    VideoBg_Reset(layer->video);
+    /* Port fix: report a failed rewind instead of leaving a frozen layer. */
+    if (layer != NULL && !VideoBg_Reset(layer->video)) {
+        Log_Printf("video: rewind failed; disabling this background layer\n");
+        VideoBg_Close(layer->video);
+        layer->video = NULL;
+    }
 }
 
 void VideoBgLayer_Draw(struct VideoBgLayer *layer, int ticks, float x, float y)
@@ -124,7 +129,10 @@ void VideoBgLayer_Draw(struct VideoBgLayer *layer, int ticks, float x, float y)
     unsigned serial;
     /* Bg_Tick runs before the first draw. WebM timestamps are rounded to milliseconds. */
     int64_t elapsed = ticks > 0 ? (int64_t)(ticks - 1) * 1000000 / 60 : 0;
-    const uint8_t *pixels = VideoBg_Frame(layer->video, elapsed + 500,
+    const uint8_t *pixels;
+    if (layer->video == NULL)
+        return;
+    pixels = VideoBg_Frame(layer->video, elapsed + 500,
                                          g_targetWidth, g_targetHeight, &w, &h, &serial);
     if (!pixels)
         return;

@@ -27,7 +27,11 @@ port/android/
     java/org/libsdl/app/            SDL2 Java integration (2.32.10)
     jni/src/
       CMakeLists.txt               libmain.so + engine/vendor sources
-      android_main.c               SDL_main entry and APK asset extraction
+      android_main.c               SDL_main entry and the JNI folder export
+      android_folder.c             game-folder resolution, APK asset extraction,
+                                   and the folder-switch mailbox (also built by
+                                   tests/, which the engine links against)
+      android_log_host.h           <android/log.h> stand-in for a non-Android host
       android_platform.h           native SDL2 engine operations (no aliases)
       android_video.c              window/renderer/streaming texture ownership
       android_dependencies.c       SDL2/ttf/mixer header version checks

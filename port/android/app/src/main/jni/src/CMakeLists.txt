@@ -55,6 +55,7 @@ endif()
 list(APPEND MUGEN_ENGINE_SOURCES
      "${CMAKE_CURRENT_SOURCE_DIR}/android_video.c"
      "${CMAKE_CURRENT_SOURCE_DIR}/android_main.c"
+     "${CMAKE_CURRENT_SOURCE_DIR}/android_folder.c"
      "${CMAKE_CURRENT_SOURCE_DIR}/android_dependencies.c")
 
 # ---------------------------------------------------------------------------

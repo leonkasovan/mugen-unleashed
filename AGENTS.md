@@ -712,8 +712,11 @@ Historical SDL1 differential evidence remains in Git.
 The Android port has a host suite under `port/android/tests/`: its own
 CMakeLists compiles `src/` except the Windows entry point, the desktop GL
 renderer and the desktop SDL2 video backend, plus Lua/libpng/libresample/
-minizip and the Android platform files other than `android_main.c`, and runs
-`test_native_sdl2` under ctest. It uses Linux with native
+minizip and the Android platform files other than `android_main.c` (which
+holds only the entry point and the JNI export), and runs `test_native_sdl2`
+under ctest. `android_folder.c` -- the folder API `src/main.c` links against
+on every `ANDROID_PORT` build -- is compiled by both the APK and the suite;
+it includes `android_log_host.h` instead of the NDK header off-device. It uses Linux with native
 SDL2/SDL2_mixer/SDL2_ttf (commands in `docs/BUILDING.md`). The Vita port
 has `port/psvita/validation/`.
 Those cover pieces the desktop build cannot reach.
@@ -818,7 +821,17 @@ boundaries and texture slots — silent when wrong), `test_batchprof.sh` (the
 profiler's own arithmetic), `test_textwrap.sh` (the TrueType line-break search),
 `test_ttfcache.sh` (the rasterized-line cache), `test_ini_groups.sh` (a group
 count must leave the selected group and its cursor where they were — the
-`[StageInfo]` `autoturn` read depended on it and failed silently).
+`[StageInfo]` `autoturn` read depended on it and failed silently),
+`test_pathjoin.sh` (the capacity-aware join: exact result, truncation and the
+once-per-process warning that reports it).
+
+Asset paths go through `Path_JoinChecked` (`src/util.h`, header-only so the
+subset harnesses link it). It keeps the original's behaviour — a name that does
+not fit is **truncated**, the load continues — but never overflows the buffer,
+and `Path_JoinTruncationWarn` (`src/util.c`, declared weak) logs the first
+truncation of the process so a DEF that resolves to a *different* file than it
+names is no longer silent. Do not turn a truncation into a load failure: packs
+that load today must keep loading.
 
 **Measure before optimising, and check the driver's own numbers.** The renderer
 work in the historical Linux guide (`git show d11d12f:docs/BUILD-LINUX.md`, "Where the 2D frame goes now") is the record: three

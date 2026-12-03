@@ -1080,7 +1080,19 @@ SDL_Surface *Surface_ToRGBA32(SDL_Surface *src)
 /* 0x004635C0: [Video] VRetrace; only the OpenGL renderers pass it to SDL. */
 void Video_SetVRetrace(int vretrace)
 {
-    if (g_vretrace == vretrace) {
+    /*
+     * Port fix: g_vretrace starts at 0, which is also a valid setting, so
+     * "unchanged" cannot mean "already applied". A cold start with
+     * VRetrace = 0 returned here and left the renderer at its default (VSync
+     * on, notably for VitaGL, which starts with vsync = 1); a later request
+     * for the same value would be skipped too. The state is only recorded
+     * once the backend has actually been told, which keeps repeated calls
+     * with an unchanged value cheap after the first one.
+     */
+    static int applied = 0;
+    static int applied_value = 0;
+
+    if (applied && applied_value == vretrace) {
         return;
     }
 #ifndef ANDROID_PORT
@@ -1089,6 +1101,8 @@ void Video_SetVRetrace(int vretrace)
     }
 #endif
     g_vretrace = vretrace;
+    applied = 1;
+    applied_value = vretrace;
 }
 
 /* SDL2-only platform dispatch: native vitaGL must never swap SDL's window. */

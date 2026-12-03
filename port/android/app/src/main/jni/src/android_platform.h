@@ -46,14 +46,24 @@ void Android_PadDeviceEvent(const SDL_Event *event);
  *
  * A live switch is a three-step handshake, because the working directory is
  * process-wide and the UI thread must not move it out from under a running
- * game: RequestFolderRestart (UI thread) only records the path and raises the
- * flag; the engine unwinds, and main.c then calls TakeFolderRequest (engine
- * thread) once nothing is reading the old tree, followed by
- * OpenRequestedFolder, which opens the new tree exactly as a cold start would.
+ * game: RequestFolderRestart (UI thread) only records the path and the pending
+ * flag, both under one mutex; the engine unwinds, and main.c then calls
+ * TakeFolderRequest (engine thread), which consumes both together, followed by
+ * teardown and OpenRequestedFolder, which opens the new tree exactly as a cold
+ * start would.
  */
 void Android_ApplyChosenFolder(void);
 void Android_RequestFolderRestart(const char *path);
+/* Consumes the pending request (path and pending flag) atomically. */
 int Android_TakeFolderRequest(char *out, size_t out_size);
 void Android_OpenRequestedFolder(const char *path);
+
+/*
+ * Port addition: the engine-facing check. Android_FolderRestartRequested is
+ * the same query under the platform's own name; both are provided by
+ * android_main.c, and globals.c supplies a weak Folder_RestartRequested for
+ * the builds that do not include the Android platform layer.
+ */
+int Folder_RestartRequested(void);
 
 #endif
