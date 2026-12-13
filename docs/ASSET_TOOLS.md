@@ -77,9 +77,10 @@ cp install/chars/kfm/kfm.snd build/asset-tools/sounds/
 # (cd build/asset-tools && ./sndcli /path/to/copied-pack/chars -r -t 0.30)
 ```
 
-The converter checks the SND record chain and writes `z.kfm.snd` beside
-`kfm.snd` without modifying the source. It skips input names beginning with
-`z.` and refuses to overwrite an existing destination. Group and sound numbers
+The converter checks the SND record chain and writes `opt.kfm.snd` beside
+`kfm.snd` without modifying the source. It skips inputs beginning with `opt.`
+or the legacy `z.` prefix and refuses to overwrite an existing destination.
+Existing `z.*.snd` banks are not renamed. Group and sound numbers
 stay the same. Entries that cannot be encoded or do not meet the threshold keep
 their original bytes, so a result may contain both WAV and Ogg, or no Ogg at
 all. Vorbis is **lossy**; compare sound quality as well as size. The encoder
@@ -87,7 +88,7 @@ uses `tmp_convert.ogg` in the shell's current directory. Run it from a writable
 scratch directory, and don't run two copies from the same directory at once.
 
 To use the new bank, update the relevant DEF reference (for a character,
-`[Files] sound = z.kfm.snd`). The `z.` prefix does not select the bank
+`[Files] sound = opt.kfm.snd`). Neither `opt.` nor `z.` selects the bank
 implicitly. Keep the WAV-based original for players using the original
 M.U.G.E.N; the converted bank is intended for mugen-unleashed builds with
 Vorbis playback. Test the sounds in game before shipping. Check the console
@@ -185,9 +186,17 @@ cd install
 
 The checker follows the configured motif, its system and fight assets, and the
 roster named by the motif's `[Files] select` entry. It checks roster character
-and stage DEF references and known file keys in listed character DEFs,
-including external palettes. It does not check every installed character, parse
-scripts, or follow asset paths inside stage DEFs.
+and stage DEF references, known file keys in listed character DEFs (including
+external palettes), and `[BGDef] spr` in referenced stages. It does not check
+every installed character, parse scripts, or decode asset banks.
+
+For recognized sound and sprite references, `validate` also reports nearby
+`opt.<name>.snd`, legacy `z.<name>.snd`, or `opt.<name>.sff` as
+**`[CONVERTED SIBLING]`** entries. The report counts references with converted
+siblings, not unique files, even if both sound variants exist. These findings
+are informational even with `--fix`: the tool does not switch references to
+converted banks or use them to satisfy a missing original. If the DEF names a
+converted bank explicitly, `validate` checks that path normally.
 
 - **`[CASE]`**: a match exists on disk with different capitalization. A
   case-insensitive Windows scan can miss this; check on the case-sensitive

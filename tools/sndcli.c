@@ -329,7 +329,7 @@ static FILE* create_output(const char* path) {
 
 // Process a single SND file
 int process_snd_file(const char* input_path, Options opts) {
-    // Generate output filename: z.<basename> in the same directory as input
+    // Generate output filename: opt.<basename> in the same directory as input
     char output_path[512];
     char* full_path = input_path ? strdup(input_path) : NULL;
     if (full_path == NULL) {
@@ -359,15 +359,15 @@ int process_snd_file(const char* input_path, Options opts) {
         snprintf(dir_path, sizeof(dir_path), "%s", full_path);
     }
     
-    // skip if basename already starts with 'z.'
-    if (strncmp(basename, "z.", 2) == 0) {
+    // Do not re-encode either current or legacy converter output.
+    if (strncmp(basename, "opt.", 4) == 0 || strncmp(basename, "z.", 2) == 0) {
         free(full_path);
         return 0;
     }
     
     // Output goes to the same directory as input
     {
-        int n = snprintf(output_path, sizeof(output_path), "%s/z.%s", dir_path, basename);
+        int n = snprintf(output_path, sizeof(output_path), "%s/opt.%s", dir_path, basename);
         if (n < 0 || (size_t)n >= sizeof(output_path)) {
             fprintf(stderr, "Output path too long: %s/%s\n", dir_path, basename);
             free(full_path);
@@ -429,7 +429,7 @@ int process_snd_file(const char* input_path, Options opts) {
      * first offset, which pointed at wherever the input's first record was).
      * Unexpected end-of-data (an empty input has no oFirst to copy) still
      * leaves a usable header. Every write is checked; a failure removes the
-     * partial destination below instead of leaving a corrupt z.*.snd.
+     * partial destination below instead of leaving a corrupt opt.*.snd.
      */
     hdr.oFirst = (uint32_t)sizeof(Header);
     int failed = fwrite(&hdr, sizeof(hdr), 1, out) != 1;
@@ -597,6 +597,7 @@ void scan_directory(const char* path, Options opts) {
 int main(int argc, char** argv) {
     if (argc < 2) {
         printf("Usage: %s <workdir> [options]\n", argv[0]);
+        printf("Writes opt.<name>.snd beside each source; skips opt.* and legacy z.* inputs.\n");
         printf("Options:\n");
         printf("  -t <ratio>   Compression ratio threshold (default: 0.30 = 30%%)\n");
         printf("  -r           Recursive directory scan\n");

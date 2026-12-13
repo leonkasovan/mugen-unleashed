@@ -82,6 +82,7 @@ static struct {
     unsigned missing;
     unsigned fixed;
     unsigned renamed;
+    unsigned converted;
 } g_count;
 
 static FILE *g_report;
@@ -535,6 +536,7 @@ typedef struct {
     const char *const *keys;
     int count;
     int character_files;
+    const char *section;
 } KeySet;
 
 static const char *const k_system_keys[] = {
@@ -583,6 +585,21 @@ static void resolve_palette_path(const char *value, const char *character_dir, R
     }
 }
 
+static void resolve_stage_sprite(const char *value, const char *stage_dir, Resolved *out)
+{
+    char dir[PATH_MAX];
+    size_t len = strlen(stage_dir);
+    char prefix[8];
+
+    /* Stage_LoadBg avoids doubling stages/ for an already-qualified sprite. */
+    snprintf(dir, sizeof(dir), "%s", stage_dir);
+    snprintf(prefix, sizeof(prefix), "%.7s", value);
+    to_posix(prefix);
+    if (len >= 7 && ieq(dir + len - 7, "stages/") && ieq(prefix, "stages/"))
+        dir[len - 7] = '\0';
+    resolve_palette_path(value, dir, out);
+}
+
 static int resolve_def_path(const KeySet *keys, const char *key, const char *value,
                             const char *const *bases, int base_count, Resolved *out)
 {
@@ -594,11 +611,81 @@ static int resolve_def_path(const KeySet *keys, const char *key, const char *val
     if (keys->character_files && key_wanted(&palette_keys, key)) {
         resolve_palette_path(value, bases[0], out);
     } else if (key_wanted(keys, key)) {
-        resolve(value, bases, base_count, out);
+        if (keys->section != NULL && ieq(keys->section, "BGDef")) {
+            resolve_stage_sprite(value, bases[0], out);
+        } else {
+            resolve(value, bases, base_count, out);
+        }
     } else {
         return 0;
     }
     return 1;
+}
+
+static int has_prefix(const char *name, const char *prefix)
+{
+    while (*prefix != '\0') {
+        if (lower_ascii(*name++) != *prefix++) return 0;
+    }
+    return 1;
+}
+
+/* A converted sibling is informational, never a fallback or a fix. */
+static void report_converted(const char *label, const KeySet *keys, const char *key, const char *value,
+                             const char *const *bases, int base_count, const Resolved *original)
+{
+    char candidate[PATH_MAX];
+    const char *path = original->status == RES_MISSING ? value : original->matched;
+    const char *name = path, *ext;
+    const char *prefixes[] = { "opt.", "z." };
+    const char *direct = "";
+    int count, found = 0;
+
+    for (const char *p = path; *p != '\0'; p++) {
+        if (*p == '/' || *p == '\\' || (p == path + 1 && *p == ':')) name = p + 1;
+    }
+    ext = strrchr(name, '.');
+    if (ext == NULL) return;
+    if ((ieq(key, "snd") || ieq(key, "sound")) && ieq(ext, ".snd")) count = 2;
+    else if ((ieq(key, "spr") || ieq(key, "sprite")) && ieq(ext, ".sff")) count = 1;
+    else return;
+    for (int i = 0; i < count; i++) {
+        if (has_prefix(name, prefixes[i])) return; /* Already explicitly selected. */
+    }
+    for (int i = 0; i < count; i++) {
+        Resolved r;
+        int n = snprintf(candidate, sizeof(candidate), "%.*s%s%s", (int)(name - path), path,
+                         prefixes[i], name);
+        if (n < 0 || (size_t)n >= sizeof(candidate)) continue;
+        if (original->status != RES_MISSING) {
+            resolve(candidate, &direct, 1, &r);
+        } else if (!resolve_def_path(keys, key, candidate, bases, base_count, &r)) {
+            continue;
+        }
+        if (r.status != RES_MISSING) {
+            found = 1;
+            fprintf(g_report, "  [%s] %s = %s [CONVERTED SIBLING: %s; not selected%s]\n",
+                    label, key, value, r.matched, r.status == RES_CASE ? "; case differs" : "");
+        }
+    }
+    if (found) g_count.converted++;
+}
+
+static int in_key_section(const KeySet *keys, char *line, int *active)
+{
+    char *end;
+
+    if (keys->section == NULL) return 1;
+    trim(line);
+    if (line[0] != '[') return *active;
+    end = strchr(line + 1, ']');
+    *active = 0;
+    if (end != NULL) {
+        *end = '\0';
+        trim(line + 1);
+        *active = ieq(line + 1, keys->section);
+    }
+    return 0;
 }
 
 /*
@@ -615,7 +702,7 @@ static void validate_file(const char *path, const char *const *bases, int base_c
     char *content;
     char *line, *next;
     size_t size;
-    int changed = 0;
+    int changed = 0, active = 0;
 
     content = read_file(path, &size);
     if (content == NULL) {
@@ -637,8 +724,10 @@ static void validate_file(const char *path, const char *const *bases, int base_c
         snprintf(code, sizeof(code), "%s", line);
         strip_cr(code);
         strip_comment(code);
+        if (!in_key_section(keys, code, &active)) continue;
         if (!parse_assignment(code, key, sizeof(key), value, sizeof(value))) continue;
         if (!resolve_def_path(keys, key, value, bases, base_count, &r)) continue;
+        report_converted(label, keys, key, value, bases, base_count, &r);
 
         if (r.status == RES_OK) {
             g_count.ok++;
@@ -679,6 +768,7 @@ static void validate_file(const char *path, const char *const *bases, int base_c
             free(content);
             return;
         }
+        active = 0;
         for (l = content; l != NULL; l = nx) {
             char code[PATH_MAX * 2];
             char key[128], value[PATH_MAX];
@@ -696,7 +786,8 @@ static void validate_file(const char *path, const char *const *bases, int base_c
             snprintf(code, sizeof(code), "%s", l);
             strip_cr(code);
             strip_comment(code);   /* or ";comment" becomes part of the value */
-            if (parse_assignment(code, key, sizeof(key), value, sizeof(value)) &&
+            if (in_key_section(keys, code, &active) &&
+                parse_assignment(code, key, sizeof(key), value, sizeof(value)) &&
                 resolve_def_path(keys, key, value, bases, base_count, &r)) {
                 if (r.status == RES_CASE || r.status == RES_SEP) {
                     char rewrite[PATH_MAX];
@@ -793,6 +884,21 @@ static int cell_to_def(const char *cell, char *out, size_t out_size)
 static int is_random(const char *cell)
 {
     return ieq(cell, "randomselect") || ieq(cell, "random") || ieq(cell, "randomselect2");
+}
+
+static void check_stage_sprite(const Resolved *stage)
+{
+    static const char *const stage_keys[] = { "spr" };
+    static const KeySet keys = { .keys = stage_keys, .count = 1, .section = "BGDef" };
+    char dir[PATH_MAX];
+    const char *bases[] = { dir };
+    const char *slash;
+
+    if (stage->status == RES_MISSING) return;
+    slash = strrchr(stage->matched, '/');
+    if (slash == NULL) dir[0] = '\0';
+    else snprintf(dir, sizeof(dir), "%.*s", (int)(slash - stage->matched + 1), stage->matched);
+    validate_file(stage->matched, bases, 1, &keys, stage->matched);
 }
 
 /*
@@ -898,6 +1004,7 @@ static void check_select(const char *path)
 
                 stages++;
                 resolve(stage, stage_bases, 2, &r);
+                check_stage_sprite(&r);
                 if (r.status == RES_OK) {
                     g_count.ok++;
                     if (!g_quiet) fprintf(g_report, "    stage %s [OK]\n", stage);
@@ -930,6 +1037,7 @@ static void check_select(const char *path)
             if (stage[0] == '\0') continue;
             stages++;
             resolve(stage, stage_bases, 2, &r);
+            check_stage_sprite(&r);
             if (r.status == RES_OK) {
                 g_count.ok++;
                 if (!g_quiet) fprintf(g_report, "  stage %s [OK]\n", stage);
@@ -1672,6 +1780,7 @@ int main(int argc, char **argv)
         fprintf(g_report, "  case       %u  (on disk with different case)\n", g_count.case_mismatch);
         fprintf(g_report, "  backslash  %u  (Windows path separators)\n", g_count.backslash);
         fprintf(g_report, "  missing    %u\n", g_count.missing);
+        fprintf(g_report, "  converted  %u  (references with optional converted siblings)\n", g_count.converted);
         if (g_fix) {
             fprintf(g_report, "  fixed      %u  (files rewritten, .bak backups made)\n", g_count.fixed);
             if (unfixed > 0) fprintf(g_report, "  unfixed    %u  (detected but not rewritten)\n", unfixed);
