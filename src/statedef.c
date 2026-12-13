@@ -287,9 +287,10 @@ int StateDef_Parse(const char *header, StateDef *sd, Ini *ini, CharData *owner)
         Error_Printf("Need at least one state controller\n");
         return 0;
     }
-    /* PORTABILITY FIX: rejected while compiling; Player_RunState used to write
-       sctrl_wait[] before its own check. */
-    if (count > STATEDEF_MAX_CTRLS) {
+    /* Keep the early safety check for regular states, which use sctrl_wait[]
+       in Player_RunState. Special states do not use those timers; applying
+       the limit to them rejected valid CNS files (e.g. Hyper DBZ's Freeza). */
+    if (number >= 0 && count > STATEDEF_MAX_CTRLS) {
         Error_Printf("State %i has %i controllers; the maximum is %i (%s)\n", number, count, STATEDEF_MAX_CTRLS,
                      header);
         return 0;
@@ -459,6 +460,11 @@ int Player_RunState(Player *p)
     index = KeyedArray_Find(states->list, p->state_no, 0);
     if (index != -1) {
         sd = (StateDef *)(states->list->data + states->list->elem_size * index);
+        /* Guard both timer reset and iteration, even during hitpause. */
+        if (sd->ctrls->count > STATEDEF_MAX_CTRLS) {
+            Error_Printf("State %i can only have max of %i controllers\n", p->state_no, STATEDEF_MAX_CTRLS);
+            Error_Exit();
+        }
     }
     if (p->hitpause_time <= 0) {
         if (sd == NULL) {
@@ -491,11 +497,6 @@ int Player_RunState(Player *p)
             }
             if (sd->has_sprpriority) {
                 p->sprpriority = Expr_EvalInt(p, &sd->sprpriority, 1);
-            }
-            /* Checked before sctrl_wait[] is touched (see StateDef_Parse). */
-            if (sd->ctrls->count > STATEDEF_MAX_CTRLS) {
-                Error_Printf("State %i can only have max of %i controllers\n", p->state_no, STATEDEF_MAX_CTRLS);
-                Error_Exit();
             }
             for (index = 0; index < sd->ctrls->count; index++) {
                 p->sctrl_wait[index] = 0;

@@ -7,7 +7,7 @@
  * state machine that enters a state and runs its controllers.
  */
 
-/* Most controllers a state may have (Player.sctrl_wait holds one persistence counter per controller). */
+/* Regular states use one Player.sctrl_wait persistence counter per controller. */
 #define STATEDEF_MAX_CTRLS  0x200
 
 /* StateDef.type / movetype / physics value for "U" (unchanged). */
