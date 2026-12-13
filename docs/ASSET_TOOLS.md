@@ -99,8 +99,8 @@ individual bank fails.
 ```text
 sffcli INPUT
 sffcli --export INPUT
-sffcli --optimize [--format lz4|lz5|rle8] INPUT
-sffcli --atlas INPUT
+sffcli --optimize [--format lz4|lz5|rle8] [--allow-larger] INPUT
+sffcli --atlas [--allow-larger] INPUT
 ```
 
 | Command | Result |
@@ -120,9 +120,19 @@ require mugen-unleashed support; do not ship them as drop-in replacements for
 the original engine. `rle8` and `lz5` are for indexed sprites; `lz5` also
 requires every index in the sprite to be in `0..31`. If the selected codec
 can't beat the decoded raw size for a sprite, the tool writes raw data.
-**The resulting archive can still be larger than the input**, especially if
-the input uses a different codec. Compare the reported file sizes before
-switching assets. External ACT palettes still need their DEF references.
+Both `--optimize` and `--atlas` warn and skip the result if the converted
+archive is larger than the source. Equal-size results are kept. Use
+`--allow-larger` if you want the converted archive anyway. Skips are not
+errors; directory mode counts them separately. External ACT palettes still
+need their DEF references.
+
+For legacy indexed RLE8, RLE5 and LZ5, the tool also accepts a decoded-length
+prefix expressed in bits. It checks the actual decode against the sprite
+dimensions and writes a normal byte-length prefix for compressed output. If an
+SFF v1 archive has a negative sprite group or number, `--optimize` warns
+and skips it rather than renumbering it: use `--atlas` to preserve the
+signed ID. The tool also warns when a conversion changes ID signedness
+without changing the numeric values (SFF v1 to v2 or v2 to v3).
 
 ```sh
 mkdir -p build/asset-tools/sprites
