@@ -11,7 +11,8 @@ Usage: .\build.ps1 [--build32 | --build64 | --build] [options]
   --setup             Prepare and verify the kits and game data; do not build
   --check             Verify existing kits and report game data; do not write
   --clean             Remove the Windows build trees (not caches or install/)
-  --force             Re-download and refresh managed kits and sysroots
+  --tools             Build only sndcli, sffcli and validate (static libsndfile)
+  --force             Re-download and refresh managed kits and dependencies
   --jobs N            Parallel make jobs (default: CPU count)
   --debug             Build separate debug executables
   --model3d / --no-model3d, --no-shaderset, --zss / --no-zss
@@ -242,7 +243,7 @@ $zss = [int]($env:MUGEN_ZSS -ne '0')
 $debug = [int]($env:DEBUG -eq '1')
 $video = $env:MUGEN_VIDEO_BG -ne '0'
 $selected = @()
-$check = $clean = $setup = $force = $false
+$check = $clean = $setup = $force = $tools = $false
 $scratch = $null
 $environment = @{}
 $enteredRoot = $false
@@ -258,6 +259,7 @@ try {
             'check' { $check = $true }
             'clean' { $clean = $true }
             'setup' { $setup = $true }
+            'tools' { $tools = $true }
             'force' { $force = $true }
             'debug' { $debug = 1 }
             'jobs' {
@@ -276,6 +278,9 @@ try {
             'lite' { $model = $shaders = 0; $video = $false }
             default { throw "Unknown option: $flag (see --help)" }
         }
+    }
+    if ($tools -and ($clean -or $check -or $setup)) {
+        throw '--tools cannot be combined with --clean, --check or --setup'
     }
     if ($env:OS -ne 'Windows_NT') { throw 'build.ps1 targets Windows. Use build.sh on Linux.' }
     if ($selected.Count -gt 0) { $targets = @($targets | Where-Object { $_.Name -in $selected }) }
@@ -324,13 +329,16 @@ try {
         Write-Host "[$($target.Name)] $($target.Kit)"
         if (-not $check) {
             Install-BuildInput $target $true
-            Install-BuildInput $target $false
+            if (-not $tools) { Install-BuildInput $target $false }
         }
-        if (-not (Test-Path -LiteralPath "$($target.Sysroot)/usr/lib/pkgconfig/sdl2.pc" -PathType Leaf)) {
+        if (-not $tools -and -not (Test-Path -LiteralPath "$($target.Sysroot)/usr/lib/pkgconfig/sdl2.pc" -PathType Leaf)) {
             throw "Missing $($target.Sysroot); run without --check."
         }
         $bin = "$($target.Kit)/bin"
-        foreach ($tool in @('gcc', 'make', 'ar', 'strip', 'windres', 'pkg-config', 'sh')) {
+        $required = @('gcc', 'make', 'sh')
+        if ($tools) { $required += 'cmake', 'ninja' }
+        else { $required += 'ar', 'strip', 'windres', 'pkg-config' }
+        foreach ($tool in $required) {
             if (-not (Test-Path -LiteralPath "$bin/$tool.exe" -PathType Leaf)) {
                 throw "Missing $bin/$tool.exe; run --setup or check $($target.KitVar)."
             }
@@ -339,6 +347,12 @@ try {
         $triple = Invoke-Native "$bin/gcc.exe" @('-dumpmachine')
         if ($triple -ne $target.Triple) { throw "Expected $($target.Triple), got $triple" }
         $buildDir = if ($debug) { "$($target.Build)-debug" } else { $target.Build }
+        if ($tools) {
+            $target.MakeArgs = @("SHELL=$(Convert-MakePath "$bin/sh.exe")", 'CC=gcc', 'CROSS_COMPILE=',
+                "MUGEN_TARGET=$($target.Name)", "BUILD=$buildDir", "DEBUG=$debug",
+                "SNDCLI_JOBS=$jobs", 'WINSYSROOT=', 'MUGEN_GLES=0', 'MUGEN_ROLLBACK=0', 'MUGEN_VIDEO_BG=0')
+            continue
+        }
         $kitVersion = Invoke-Native "$bin/gcc.exe" @('-dumpfullversion')
         $powershell = "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe"
         $makeArgs = @("SHELL=$(Convert-MakePath "$bin/sh.exe")", "WINDOWS_POWERSHELL=$($powershell.Replace('\','/'))",
@@ -354,13 +368,15 @@ try {
             $target.MakeArgs = $makeArgs + @(Get-VideoArguments $target)
         }
     }
-    Initialize-GameData $check
+    if (-not $tools) { Initialize-GameData $check }
     if (-not ($check -or $setup)) {
+        $goals = if ($tools) { @('sndcli', 'sffcli', 'validate') } else { @('check-libs', 'install') }
+        $action = if ($tools) { 'build tools' } else { 'build' }
         foreach ($target in $targets) {
             $bin = "$($target.Kit)/bin"
             $env:Path = "$bin;$($environment['Path'])"
-            Write-Host "[build $($target.Name)] $jobs jobs"
-            Invoke-Native "$bin/make.exe" ($target.MakeArgs + @('-j', "$jobs", 'check-libs', 'install'))
+            Write-Host "[$action $($target.Name)] $jobs jobs"
+            Invoke-Native "$bin/make.exe" ($target.MakeArgs + @('-j', "$jobs") + $goals)
         }
     }
 } catch {

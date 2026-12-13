@@ -37,7 +37,7 @@
 #   make validate     build tools/validate, the asset-path checker (see below);
 #                     it has its own section with the cross-compile line
 #   make sffcli       build the standalone SFF inspector, PNG exporter and optimizer
-#   make sndcli       build the standalone SND converter (requires libsndfile)
+#   make sndcli       build the standalone SND converter (requires CMake and Ninja)
 #
 # The window icon comes from res/icons/*.ico (see "the window icon" below).
 #
@@ -355,7 +355,7 @@ endif
 #
 # MAKE_HOST is the make binary's own build triplet, so it names the shell world
 # make is actually in: x86_64-pc-msys under MSYS2/Git Bash, x86_64-w64-mingw32
-# for the kits' own make under cmd.exe (which is what build.bat uses). Off MSYS
+# for the kits' own make (which is what build.ps1 uses). Off MSYS
 # the conversion is empty and every caller falls back to the plain form.
 ifeq ($(findstring msys,$(MAKE_HOST)),msys)
   MUGEN_PATH_TO_WIN = $(shell cygpath -m '$1' 2>/dev/null)
@@ -365,10 +365,10 @@ endif
 
 # -------------------------------------------------- the Windows dependency tree
 #
-# build.bat installs win32-sysroot/ or win64-sysroot/ under build/sysroots/, and
+# build.ps1 installs win32-sysroot/ or win64-sysroot/ under build/sysroots/, and
 # a kit from skeeto's w64devkit ships no SDL, no libpng and no .pc file at all --
 # so that tree is where the libraries come from. Pointing pkg-config at it here
-# is what makes a plain `make` work after build.bat, with nothing exported.
+# is what makes a plain `make` find the sysroot after build.ps1 setup.
 #
 # The paths are converted to Windows spelling on purpose: sh (what make runs
 # recipes in) does not convert POSIX paths for a native pkg-config.exe, so a
@@ -1387,17 +1387,17 @@ $(SFFCLI_BIN): tools/sffcli.c third_party/lz4/lz4.c Makefile
 sffcli: $(SFFCLI_BIN)
 .PHONY: sffcli
 
-# --- Standalone SND conversion (optional libsndfile development files) -------
+# --- Standalone SND conversion (vendored static libsndfile) -------------------
 SNDCLI_BIN := $(BUILD)/sndcli$(if $(filter win32,$(MUGEN_FAMILY)),.exe)
-SNDCLI_CFLAGS ?=
-SNDCLI_LIBS ?= -lsndfile
+SNDCLI_BUILD := $(BUILD)/sndcli-build
+SNDCLI_JOBS ?=
 
-$(SNDCLI_BIN): tools/sndcli.c Makefile
-	@echo "  CC      $@"
-	$(Q)mkdir -p "$(dir $@)"
-	$(Q)$(CC) $(ARCHFLAGS) -std=gnu11 $(OPT) -Wall -Wextra $(SNDCLI_CFLAGS) -o "$@" $< $(SNDCLI_LIBS)
-
-sndcli: $(SNDCLI_BIN)
+sndcli:
+	$(Q)cmake -S tools/sndcli-build -B "$(SNDCLI_BUILD)" -G Ninja \
+	    -DCMAKE_C_COMPILER="$(CC)" -DCMAKE_C_FLAGS="$(ARCHFLAGS)" \
+	    -DCMAKE_BUILD_TYPE=$(if $(filter 1,$(MUGEN_DEBUG)),Debug,Release)
+	$(Q)cmake --build "$(SNDCLI_BUILD)" $(if $(SNDCLI_JOBS),--parallel $(SNDCLI_JOBS)) --target sndcli
+.PHONY: sndcli
 
 # Production-loader probe used by tools/test_sff3.py (standalone CLI stays independent).
 SFF3_TEST_DIR := $(BUILD)/sff3-test
@@ -1559,7 +1559,7 @@ endif
 # --- housekeeping -----------------------------------------------------------
 
 clean:
-	rm -rf $(OBJ_DIR) $(LIB_DIR) $(ICON_DIR) $(TARGET) $(STRIPPED) $(SFFCLI_BIN) $(SNDCLI_BIN)
+	rm -rf $(OBJ_DIR) $(LIB_DIR) $(ICON_DIR) $(TARGET) $(STRIPPED) $(SFFCLI_BIN) $(SNDCLI_BIN) $(SNDCLI_BUILD)
 
 distclean:
 	rm -rf $(BUILD)

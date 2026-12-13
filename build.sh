@@ -6,6 +6,7 @@
 #   ./build.sh --build      the same thing, spelled out
 #   ./build.sh --setup      verify and fetch only, build nothing
 #   ./build.sh --check      only verify what is installed, install nothing
+#   ./build.sh --tools      build only sndcli, sffcli and validate (CMake and Ninja required)
 #   ./build.sh --model3d / --no-model3d   compile glTF stage models in/out
 #                                         (models are on by default)
 #   ./build.sh --no-shaderset             omit custom sprite effects (on by default)
@@ -17,7 +18,7 @@
 #   ./build.sh --jobs N     parallel jobs (default: the CPU count)
 #   ./build.sh --help
 #
-# The Linux counterpart of build.bat, and named the same way: no arguments is
+# The Linux counterpart of build.ps1, and named the same way: no arguments is
 # "do the whole job". There is nothing to install beyond the distribution's
 # development packages -- SDL2, SDL2_mixer, SDL2_ttf, zlib and libpng are
 # linked as the system's shared objects, and Lua, glad, minizip, lz4 and
@@ -70,7 +71,7 @@ JOBS=${JOBS:-}
 # backgrounds are all compiled in unless a --no-* flag turns one off. An
 # exported value of 0 in the environment is respected; anything else gives the
 # on default. These are handed to make on the command line rather than merely
-# exported, matching build.bat.
+# exported, matching build.ps1.
 if [ "${MUGEN_MODEL3D:-}" != 0 ]; then MUGEN_MODEL3D=1; fi
 if [ "${MUGEN_SHADERSET:-}" != 0 ]; then MUGEN_SHADERSET=1; fi
 if [ "${MUGEN_VIDEO_BG:-}" != 0 ]; then MUGEN_VIDEO_BG=1; fi
@@ -112,6 +113,7 @@ while [ $# -gt 0 ]; do
         --build)   MODE=build ;;
         --setup)   MODE=setup ;;
         --check)   MODE=check ;;
+        --tools)   MODE=tools ;;
         --debug)          DEBUG_BUILD=1 ;;
         --model3d)        MUGEN_MODEL3D=1 ;;
         --no-model3d)     MUGEN_MODEL3D=0 ;;
@@ -132,13 +134,13 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-# This script is the native Linux entry point. Windows has build.bat, and a
+# This script is the native Linux entry point. Windows has build.ps1, and a
 # cross build owns its own wiring (port/arm64/build.bat, or the Makefile's
 # CROSS_COMPILE=/XSYSROOT= by hand) because it needs a foreign toolchain and a
 # dependency tree that this script neither installs nor verifies.
 UNAME_S=$(uname -s 2>/dev/null || echo unknown)
 if [ "$UNAME_S" != "Linux" ]; then
-    fail "build.sh builds Linux natively; on $UNAME_S use build.bat (Windows) or a platform port"
+    fail "build.sh builds Linux natively; on $UNAME_S use build.ps1 (Windows) or a platform port"
 fi
 if [ -n "${CROSS_COMPILE:-}" ]; then
     fail "build.sh is the native Linux entry point; run make directly with CROSS_COMPILE=/XSYSROOT= (docs/BUILDING.md)"
@@ -217,6 +219,16 @@ esac
 # Port fix: 0 passed the digit-only test and reached make as -j0, which make
 # rejects outright.
 [ "$JOBS" -gt 0 ] || fail "--jobs must be a positive number, not \"$JOBS\""
+
+if [ "$MODE" = tools ]; then
+    for t in make cmake ninja; do
+        command -v "$t" >/dev/null 2>&1 || fail "$t not found in PATH (docs/ASSET_TOOLS.md)"
+    done
+    say "build standalone tools in $BUILD_DIR"
+    make -j"$JOBS" CC="$CC" MUGEN_TARGET="$TARGET_NAME" DEBUG="$DEBUG_BUILD" \
+        BUILD="$BUILD_DIR" MUGEN_VIDEO_BG=0 SNDCLI_JOBS="$JOBS" sndcli sffcli validate
+    exit 0
+fi
 
 for t in make ar strip; do
     command -v "$t" >/dev/null 2>&1 ||

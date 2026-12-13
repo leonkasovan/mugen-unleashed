@@ -8,7 +8,28 @@
 
 ## Build
 
-From the repository root, use the compiler and shell for your [build platform](BUILDING.md):
+Build all three tools without building the engine, fetching game data or
+building FFmpeg:
+
+```sh
+./build.sh --tools
+```
+
+```powershell
+.\build.ps1 --tools             # both Win32 and Win64
+.\build.ps1 --tools --build64   # Win64 only
+```
+
+The scripts put the tools in the selected target's normal build directory
+(or its `-debug` variant with `--debug`); they do not copy them to `install/`.
+`sndcli` requires CMake 3.15+ and Ninja (bundled in the Windows devkits;
+install `cmake` and `ninja-build` on Debian/Ubuntu). It statically links the
+vendored libsndfile, libogg and libvorbis. No audio SDK, system libsndfile
+package or `sndfile.dll` is required. This build enables Ogg Vorbis, not the
+optional MPEG, FLAC or Opus codecs.
+
+To build individual tools instead, use the compiler and shell for your
+[build platform](BUILDING.md):
 
 ```sh
 make BUILD=build/asset-tools sffcli validate
@@ -19,31 +40,16 @@ target build directory. Neither tool links the engine or SDL. `sffcli` builds
 with the repository's bundled LZ4 source. The examples use shell syntax and
 Linux executable names; append `.exe` on Windows.
 
-`make sndcli` builds the optional sound converter. It requires libsndfile
-1.1 or newer with Ogg Vorbis support, which is not bundled or needed for the
-engine build. On Linux, install the **development** package (`libsndfile1-dev`
-on Debian/Ubuntu; check the package version), then run:
+To build only the sound converter, with CMake and Ninja on `PATH`:
 
 ```sh
 make BUILD=build/asset-tools sndcli
 ```
 
-On Windows, use the matching MinGW kit and a [libsndfile Windows ZIP](https://github.com/libsndfile/libsndfile/releases).
-For example, with w64devkit on `PATH` and the Win64 libsndfile 1.2.2 ZIP
-unpacked under `build/asset-tools/`, run from a shell such as Git Bash:
-
-```sh
-sndfile=build/asset-tools/libsndfile-1.2.2-win64
-make SHELL=C:/w64devkit/bin/sh.exe BUILD=build/asset-tools sndcli \
-    SNDCLI_CFLAGS="-I$sndfile/include" SNDCLI_LIBS="$sndfile/lib/sndfile.lib"
-cp "$sndfile/bin/sndfile.dll" build/asset-tools/
-```
-
-For 32-bit Windows, use x86devkit (including its `sh.exe`) and the Win32
-libsndfile ZIP instead. Keep `sndfile.dll` beside the executable or on `PATH`.
-If the toolchain already finds libsndfile's headers and library, omit the
-overrides: `SNDCLI_CFLAGS` defaults to empty and `SNDCLI_LIBS` defaults to
-`-lsndfile`.
+The CMake build tree is under `BUILD/sndcli-build/`. If distributing a
+statically linked `sndcli` binary, comply with libsndfile's LGPL terms,
+including the applicable source and relinking requirements. See the
+[vendored dependency notices](../third_party/README.md).
 
 ## `sndcli` — compress sound banks
 

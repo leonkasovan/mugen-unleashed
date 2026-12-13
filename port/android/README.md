@@ -252,7 +252,7 @@ scene at the same resolution. With `[Debug] ShowFPS = 1`, compare `calls` and
 
 ### WebM backgrounds
 
-WebM backgrounds are enabled by default. CMake builds the pinned FFmpeg source with the Android NDK and links it into `libmain.so`. `build.bat` downloads the pinned source (`tools/fetch_ffmpeg.sh`) when it is missing. On Windows, have the w64devkit `bin` directory available (root `build.bat /setup` installs the kit). Disable with `--no-video` or `-PmugenVideoBg=OFF` for direct Gradle builds.
+WebM backgrounds are enabled by default. CMake builds the pinned FFmpeg source with the Android NDK and links it into `libmain.so`. `build.bat` downloads the pinned source (`tools/fetch_ffmpeg.sh`) when it is missing. On Windows, run `.\build.ps1 --setup --build64` from the repository root in PowerShell. Add the selected w64devkit's `bin` directory to `PATH`, or set `W64DEVKIT_DIR` to its root (`build\toolchains\w64devkit` for a fresh setup). Disable with `--no-video` or `-PmugenVideoBg=OFF` for direct Gradle builds.
 
 A shared-library override is still supported: `port/android/tools/build_ffmpeg.sh` builds a prefix on a Linux/macOS NDK host. Point `FFMPEG_DEPS_DIR` (or the Gradle `ffmpegDepsDir` property) at the prefix; Gradle packages the imported shared libraries. Keep the prefix outside `app/src/main/jniLibs`.
 

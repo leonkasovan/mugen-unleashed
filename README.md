@@ -26,7 +26,7 @@ unchanged.
 | Input | Pads bound through SDL game-controller semantics on every SDL2 target, with mapping fix-ups for pads SDL's database names incompletely; an on-screen virtual controller on Android |
 | Config | `mugen.cfg` and a per-target overlay embedded in the binary, written only when the tree lacks them and merged per key at start-up |
 | Diagnostics | Heap and Lua allocation profilers, a CPU sampling profiler, a per-frame trace, GLES driver capability reporting and a sprite-batch planner |
-| Build | `build.ps1` for PowerShell and `build.bat` for cmd.exe alongside `build.sh`; models, ShaderSet, WebM and ZSS on by default, with `--no-*` switches and `--lite` |
+| Build | `build.ps1` for Windows and `build.sh` for Linux; models, ShaderSet, WebM and ZSS on by default, with `--no-*` switches and `--lite` |
 
 ## Build
 
@@ -35,7 +35,7 @@ output paths and verification. Run these from the repository root:
 
 | Target | Command |
 |---|---|
-| [Windows](docs/BUILDING.md#windows) | `.\build.ps1 --build32` (PowerShell) or `build.bat /build32` (cmd.exe) |
+| [Windows](docs/BUILDING.md#windows) | `.\build.ps1 --build32` (PowerShell) |
 | [Native Linux](docs/BUILDING.md#native-linux) | `./build.sh` |
 | [Linux ARM64 cross-build](docs/BUILDING.md#linux-arm64-cross-build) | `port\arm64\build.bat` |
 | [Android](docs/BUILDING.md#android) | `port\android\build.bat` |

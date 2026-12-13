@@ -67,7 +67,7 @@ third_party/    Lua 5.1.4, libpng 1.2.38, glad 2.1 and glad-es-3.0, minizip
                 release archive into it (docs/BUILDING.md, "WebM video backgrounds")
 port/cmake/     platform-only CMake helpers (also port/psvita/cmake/); no root
                 MSVC build
-build.bat       installs the two Windows devkits + dependency trees, then builds
+build.ps1       installs the two Windows devkits + dependency trees, then builds
 build.sh        the same job natively on Linux: verifies the -dev packages,
                 fetches the game data, builds and installs
 res/icons/      the window/bubble icon as one .ico per size (see below)
@@ -116,8 +116,8 @@ by *kind* rather than by owner and every script uses the same ones:
 
 | Path | Written by | Contents |
 |---|---|---|
-| `build/downloads/` | `port\arm64\build.bat`, `port\psvita\build.bat`, `build.bat` | every file fetched from the network: the Arm toolchain archive, `arm64-sysroot.zip`, `vitasdk.zip` (196 MB), `mugen_elecbyte_assets.zip` (the default game tree), the two w64devkit self-extractors, `win32-sysroot.zip`, `win64-sysroot.zip`. Purely a cache — safe to delete, and re-verifying it costs a download |
-| `build/sysroots/` | `port\arm64\build.bat`, `build.bat` | the installed dependency trees: `arm64-sysroot/`, `win32-sysroot/`, `win64-sysroot/`. Each holds `usr/{include,lib/lib/pkgconfig}` and is consumed through `XSYSROOT=` (Arm) or found automatically by the `Makefile` (Windows) |
+| `build/downloads/` | `port\arm64\build.bat`, `port\psvita\build.bat`, `build.ps1` | every file fetched from the network: the Arm toolchain archive, `arm64-sysroot.zip`, `vitasdk.zip` (196 MB), `mugen_elecbyte_assets.zip` (the default game tree), the two w64devkit self-extractors, `win32-sysroot.zip`, `win64-sysroot.zip`. Purely a cache — safe to delete, and re-verifying it costs a download |
+| `build/sysroots/` | `port\arm64\build.bat`, `build.ps1` | the installed dependency trees: `arm64-sysroot/`, `win32-sysroot/`, `win64-sysroot/`. Each holds `usr/{include,lib/lib/pkgconfig}` and is consumed through `XSYSROOT=` (Arm) or found automatically by the `Makefile` (Windows) |
 | `build/tmp/` | anything | scratch: staging directories during an install, test output (`build/tmp/<test-name>/`), probe programs and logs. Nothing here is expected to survive; `make` never reads it, and deleting it must never break a build |
 
 Two rules follow from the "keep temporary files inside the project" rule above:
@@ -337,16 +337,17 @@ default: it reuses static FFmpeg archives or fetches the pinned source in
 PowerShell and builds it with the shared POSIX configure pipeline. See
 `docs/BUILDING.md` ("PowerShell"). New kits stay under `build/toolchains/`.
 
-`build.bat` is the legacy Windows entry point and needs no MSYS2: it uses a devkit's `make`/`sh`/`sed` plus PowerShell and Windows'
-own tar/bsdtar, and hands make the kit's busybox `sh` as `SHELL=`. Downloads go
-through `tools\download.ps1` (BITS, then `curl.exe`, then `Invoke-WebRequest`),
-so no `curl` or `wget` has to be installed.
+No MSYS2 is required: the script uses a devkit's GNU Make and BusyBox `sh`.
+Downloads go through `tools\download.ps1` (BITS, then `curl.exe`, then
+`Invoke-WebRequest`), so no `curl` or `wget` has to be installed.
 
-```bat
-build.bat /build32                      :: win32 reference build, cmd.exe
+```powershell
+.\build.ps1 --build32                  # Win32 reference build
 ```
 
-Driving `make` by hand still works, from a shell that has the kit first:
+Driving `make` by hand still works, from a shell that has the kit first.
+These examples assume an existing kit at `C:\x86devkit`; use the actual
+kit path reported by `build.ps1 --check`.
 
 ```sh
 export PATH=/c/x86devkit/bin:$PATH      # MSYS2/Git Bash: the 32-bit kit, not w64devkit
@@ -399,24 +400,21 @@ on `PATH` a plain `make` produces the experimental win64 build, not win32. For
 the 32-bit reference build, put `x86devkit` first or pass the compiler
 (`CC=/c/x86devkit/bin/gcc make`).
 
-`build.bat` (repository root) installs both devkits and both dependency trees
-from nothing, verifies them and builds: with no arguments it does the whole
-job (install what is missing, then build win32 and win64); `/build`,
-`/build32`, `/build64`, `/setup`, `/check`, `/force`, `/jobs N` and `/clean`
-narrow it (`/setup` installs the kits and trees and builds nothing, which is
-what the CI port jobs need before they run a port's own `build.bat`; `/clean`
-removes the build trees and never touches `install/`, `build/downloads` or
-`build/sysroots`). Every flag takes `/flag` or `--flag` interchangeably, so the
-ports' and `build.sh`'s `--flag` spelling works here too. The kits go to
-`C:\w64devkit` and `C:\x86devkit`; the trees go to `build/sysroots/win64-sysroot`
-and `build/sysroots/win32-sysroot`.
+`build.ps1` with no arguments installs what is missing, then builds and
+installs Win32 and Win64. CI port jobs use `--setup --build64` to prepare
+only the x64 host kit, sysroot and game data without compiling. `--check`
+verifies existing inputs; `--clean` removes the selected Windows build trees,
+not `install/`, `build/downloads/` or `build/sysroots/`. New kits go under
+`build/toolchains/`; existing `C:\w64devkit` and `C:\x86devkit` can be reused.
+The dependency trees go to `build/sysroots/win64-sysroot` and
+`build/sysroots/win32-sysroot`.
 
 A kit from skeeto's w64devkit ships **no SDL, no libpng and no `.pc` files**, so
 the tree is what supplies the libraries — and because it sits at a fixed path
 inside the repository, the `Makefile` finds it by itself and points pkg-config
 at it (in Windows `C:/...` spelling, since `sh` does not convert POSIX paths for
-a native `pkg-config.exe`). So the whole Windows build is `PATH=/c/w64devkit/bin:$PATH
-make`; `WINSYSROOT=<dir>` picks another tree and `WINSYSROOT=` disables the
+a native `pkg-config.exe`). With the desired kit first on `PATH`, run `make`;
+`WINSYSROOT=<dir>` picks another tree and `WINSYSROOT=` disables the
 automatic one. `make check-toolchain` prints which tree it resolved. See
 `docs/BUILDING.md`.
 
@@ -426,7 +424,7 @@ silently resolves nothing while the same value typed into bash works — use
 `C:/...` spellings. A kit without the SDL add-ons fails `check-pkgconfig`;
 the dependency tree is what supplies them, published as
 `win32-sysroot.zip`/`win64-sysroot.zip` (same shape as `arm64-sysroot.zip`)
-and unpacked by `build.bat`. The packer that produced those assets,
+and unpacked by `build.ps1`. The packer that produced those assets,
 `tools/make_win_sysroot.sh`, went with the MSYS2 entry points. Both traps:
 `docs/BUILDING.md`.
 
@@ -447,9 +445,7 @@ PowerShell `Get-FileHash` and System32's bsdtar (no `unzip`, no `cygpath`, no
 `uname`), and it exports `VITASDK` with forward slashes because CMake's
 `FindPkgConfig` dies on the `\v` in `C:\vitasdk`. Like the other ports, one
 `build.bat` exists per port: `port\arm64\build.bat`, `port\android\build.bat`,
-`port\psvita\build.bat`, plus the repository root's `build.bat` for the
-Windows/MinGW targets. The root Windows build also has the independent
-`build.ps1` entry point; the port scripts are unchanged.
+and `port\psvita\build.bat`. Desktop Windows uses `build.ps1`.
 
 VitaSDK is a release asset (`vitasdk.zip`, SHA-256 pinned in the script) and is
 unpacked to `C:/vitasdk` — one of the two sanctioned exceptions to the

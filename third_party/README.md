@@ -1,6 +1,6 @@
 # Third-party code
 
-Vendored engine dependencies and reference ABI headers. Each keeps its own
+Vendored engine and tool dependencies and reference ABI headers. Each keeps its own
 license; notices are in the directories and headers listed below. SDL2,
 SDL2_mixer and SDL2_ttf come from the selected platform dependency tree.
 
@@ -20,6 +20,14 @@ SDL2_mixer and SDL2_ttf come from the selected platform dependency tree.
 | `libresample/` | libresample 0.1.3 by Dominic Mazzoni, vendored and ported to multi-channel to match Elecbyte's ABI. See `libresample/VENDORED.md` | BSD / LGPL |
 | `ffmpeg-7.1.5/` | [FFmpeg n7.1.5](https://github.com/FFmpeg/FFmpeg/tree/n7.1.5), downloaded (not tracked) for WebM backgrounds | See `LICENSE.md` and `COPYING.*` |
 | `ggpo/` | Native GGPO SDK with POSIX support for Linux rollback. See `ggpo/README.mugen.md` | MIT (`LICENSE`) |
+| `libsndfile-1.2.2/` | [libsndfile 1.2.2](https://github.com/libsndfile/libsndfile/releases/tag/1.2.2), static `sndcli` only | LGPL 2.1 or later (`COPYING`) |
+| `libogg-1.3.6/` | [Xiph.Org libogg 1.3.6](https://downloads.xiph.org/releases/ogg/), static `sndcli` only | BSD 3-Clause (`COPYING`) |
+| `libvorbis-1.3.7/` | [Xiph.Org libvorbis 1.3.7](https://downloads.xiph.org/releases/vorbis/), static `sndcli` only | BSD 3-Clause (`COPYING`) |
+
+The three `sndcli` directories vendor the build inputs from their upstream
+release tarballs. Local changes let Vorbis use the vendored Ogg target and
+let libsndfile enable Ogg/Vorbis without FLAC, Opus or MPEG. The engine does
+not link these vendored libraries.
 
 Fetch the FFmpeg source with `sh tools/fetch_ffmpeg.sh` (it verifies a pinned
 SHA-256). The directory is not tracked, so a zip checkout can build WebM too.
