@@ -2289,7 +2289,7 @@ void Gl_DrawSprite(int sprite, const DrawParams *dp, SpriteSet *set)
     if (!g_glesReady || set == NULL || dp == NULL) {
         return;
     }
-    spr = (Sprite *)(set->sprites->data + set->sprites->elem_size * sprite);
+    spr = KeyedArray_At(set->sprites, sprite);
     if (spr == NULL) {
         return;
     }
@@ -2661,7 +2661,7 @@ void Gl_Present(SpriteSet *set, int sprite, float x, float y, float w, float h)
     GpuTime_BeginPresent();
     if (set != NULL) {
         if (set->sprites == NULL || set->sprites->data == NULL || sprite < 0 || sprite >= set->sprites->capacity) { goto present_out; }
-        spr = (Sprite *)(set->sprites->data + set->sprites->elem_size * sprite);
+        spr = KeyedArray_At(set->sprites, sprite);
         if (spr->format != SPRITE_FORMAT_TEXTURE || spr->pixels == NULL) { goto present_out; }
         tex = spr->pixels;
         if (tex->id == 0) { goto present_out; }

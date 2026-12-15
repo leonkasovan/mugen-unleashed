@@ -46,9 +46,7 @@
 /* The render target sprite (g_renderTarget must be set). */
 static Sprite *Prim_Target(void)
 {
-    const KeyedArray *a = g_renderTarget->sprites;
-
-    return (Sprite *)(a->data + a->elem_size * g_renderTargetSprite);
+    return KeyedArray_At(g_renderTarget->sprites, g_renderTargetSprite);
 }
 
 /* Pixels of the render target sprite: those of its SDL surface, or its raw data. */

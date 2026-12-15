@@ -251,7 +251,7 @@ void *KeyedArray_Get(KeyedArray *list, int key1, int key2)
     if (index == -1) {
         return NULL;
     }
-    return list->data + list->elem_size * index;
+    return KeyedArray_At(list, index);
 }
 
 /*

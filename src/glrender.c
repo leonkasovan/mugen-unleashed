@@ -416,9 +416,7 @@ static void Glr_AddMemory(GlTex *tex, unsigned int bytes)
 
 static Sprite *Glr_SpriteAt(const SpriteSet *set, int index)
 {
-    const KeyedArray *a = set->sprites;
-
-    return (Sprite *)(a->data + a->elem_size * index);
+    return KeyedArray_At(set->sprites, index);
 }
 
 /* ---- textures ---- */

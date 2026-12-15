@@ -34,7 +34,7 @@ static char config_prewarm[4096], config_trace[4096];
 
 static SndEntry *entry(CachedSound *s)
 {
-    return (SndEntry *)(s->bank->map->data + s->bank->map->elem_size * s->index);
+    return KeyedArray_At(s->bank->map, s->index);
 }
 static CachedSound *find(Snd *bank, int index)
 {

@@ -50,9 +50,7 @@
 
 static Sprite *Bg_SpriteAt(const SpriteSet *set, int index)
 {
-    const KeyedArray *list = set->sprites;
-
-    return (Sprite *)(list->data + list->elem_size * index);
+    return KeyedArray_At(set->sprites, index);
 }
 
 /* Group header "[<name> ...]" or "[<name>]": header starts with name followed by a blank or ']'. */

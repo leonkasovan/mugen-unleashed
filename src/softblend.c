@@ -30,9 +30,7 @@
 
 static Sprite *Blend_SpriteAt(const SpriteSet *set, int index)
 {
-    const KeyedArray *a = set->sprites;
-
-    return (Sprite *)(a->data + a->elem_size * index);
+    return KeyedArray_At(set->sprites, index);
 }
 
 /* 32-bit wrapping int arithmetic of the original (imul / add). */

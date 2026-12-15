@@ -32,7 +32,7 @@
 /* Element index of an KeyedArray lookup, as computed inline by the original. */
 static SndEntry *snd_entry(KeyedArray *map, int index)
 {
-    return (SndEntry *)((char *)map->data + map->elem_size * index);
+    return KeyedArray_At(map, index);
 }
 
 /* Inlined WavReader close: readers only exist for PCM data. */

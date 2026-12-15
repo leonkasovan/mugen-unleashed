@@ -35,15 +35,19 @@ int main(void){
  {
   unsigned remaining=512*512, at=4;
   unsigned char *encoded=malloc(4+2*((remaining+62)/63));
-  Sprite spr;KeyedArray array={0};SpriteSet set={0};
+  /* A sparse, padded second slot checks the keyed-array byte stride. */
+  struct { Sprite sprite; unsigned char padding[8]; } slots[2]={0};
+  Sprite *spr=&slots[1].sprite;
+  KeyedArray array={0};SpriteSet set={0};
   assert(encoded);encoded[0]=encoded[1]=encoded[3]=0;encoded[2]=4;
   while(remaining){unsigned n=remaining>63?63:remaining;encoded[at++]=0x40|n;encoded[at++]=7;remaining-=n;}
   assert(Sprite_Init((Sff_DecodeOnLoad(&node)?SPRITE_INIT_DECODE:0)|SPRITE_INIT_NO_TEXTURE,
-                    &spr,2,encoded,at,512,512,8,0,0));
-  array.data=(void *)&spr;array.elem_size=sizeof(spr);set.sprites=&array;
-  assert(spr.format==SPRITE_FORMAT_RAW && Sprite_GetPixels(&set,0));
-  assert(((unsigned char *)Sprite_GetPixels(&set,0))[512*512-1]==7);
-  Sprite_Free(&spr);free(encoded);
+                    spr,2,encoded,at,512,512,8,0,0));
+  array.data=(unsigned char *)&slots;array.elem_size=sizeof(slots[0]);
+  array.count=1;array.capacity=2;set.sprites=&array;
+  assert(spr->format==SPRITE_FORMAT_RAW && Sprite_GetPixels(&set,1));
+  assert(((unsigned char *)Sprite_GetPixels(&set,1))[512*512-1]==7);
+  Sprite_Free(spr);free(encoded);
  }
  node.w=node.h=1;assert(!Sff_DecodeOnLoad(&node));
  free(g_spriteDecompBuffer->data);free(g_spriteDecompBuffer);

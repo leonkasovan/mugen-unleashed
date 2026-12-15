@@ -47,6 +47,12 @@ MUGEN_ASSERT_OFFSET(KeyedArray, cache, 0x2C);
 MUGEN_ASSERT_OFFSET(KeyedArray, cache_size, 0xEC);
 MUGEN_ASSERT_SIZE(KeyedArray, 0xF4);
 
+/* Raw slot address, without bounds or occupancy checks. Keep the legacy int stride math. */
+static inline void *KeyedArray_At(const KeyedArray *list, int index)
+{
+    return list->data + list->elem_size * index;
+}
+
 /*
  * Port additions: caller-owned iteration (see keyedarray.c). The cursor is
  * the caller's int, so a nested iteration over the same array -- a lookup

@@ -93,7 +93,7 @@ static AnimAction *Anim_CurAction(const AnimState *st)
 
 static AnimElem *Anim_ElemAt(const AnimAction *action, int index)
 {
-    return (AnimElem *)(action->elems->data + action->elems->elem_size * index);
+    return KeyedArray_At(action->elems, index);
 }
 
 /* KeyedArray of sprites of a sprite set (its first field). */

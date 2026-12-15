@@ -20,14 +20,12 @@
 /* The sprite in slot index of a set. */
 static Sprite *Sprite_At(const SpriteSet *set, int index)
 {
-    KeyedArray *sprites = set->sprites;
-
-    return (Sprite *)(sprites->data + sprites->elem_size * index);
+    return KeyedArray_At(set->sprites, index);
 }
 
 static Palette *Palette_At(const KeyedArray *palettes, int index)
 {
-    return (Palette *)(palettes->data + palettes->elem_size * index);
+    return KeyedArray_At(palettes, index);
 }
 
 /* Video memory of an OpenGL texture object (GlTex_*): its size field. A typed

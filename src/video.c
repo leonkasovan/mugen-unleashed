@@ -720,9 +720,7 @@ int Video_SetFullscreen(int fullscreen)
 /* Sprite slot `index` of a sprite set, as the original computes it (no bounds check). */
 static Sprite *Video_SpriteAt(const SpriteSet *set, int index)
 {
-    const KeyedArray *a = set->sprites;
-
-    return (Sprite *)(a->data + a->elem_size * index);
+    return KeyedArray_At(set->sprites, index);
 }
 
 /*

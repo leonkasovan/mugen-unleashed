@@ -26,7 +26,7 @@
 /* The sprite in slot index of a keyed array of sprites (no check, as in the original). */
 static Sprite *Font_SpriteAt(const KeyedArray *sprites, int index)
 {
-    return (Sprite *)(sprites->data + sprites->elem_size * index);
+    return KeyedArray_At(sprites, index);
 }
 
 /* isspace() for the characters 1..127 only, as the original tests them. */
