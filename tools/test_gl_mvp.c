@@ -181,6 +181,22 @@ static void test_identity(void)
 
 /* ---- quad generation ---- */
 
+static void test_quad_corners(void)
+{
+    const float plain[8] = {0, 0, 80, 0, 0, 31, 80, 31};
+    const float squeezed[8] = {15, 0, 35, 0, 0, 31, 80, 31};
+    float v[8];
+
+    GlQuad_Corners(v, 80, 31, 1.0f, NAN);
+    check(memcmp(v, plain, sizeof(v)) == 0, "plain corners ignore width_anchor");
+    GlQuad_Corners(v, 80, 31, 0.25f, 0.25f);
+    check(memcmp(v, squeezed, sizeof(v)) == 0, "squeeze only the top edge about the anchor");
+
+    /* Omitting the intermediate float store changes the last bit. */
+    GlQuad_Corners(v, 31, 17, 0.3f, 0.1f);
+    check(v[0] == 0x1.15c28ep+1f, "round the width delta before applying the anchor");
+}
+
 static void test_quad_plain(void)
 {
     GlQuadVerts q;
@@ -236,6 +252,8 @@ static void test_quad_width_ratio(void)
     GlQuad_Build(&b, v, 1, 0.5, 0.75, 0.0, 0.0, 2.0f);
     check(nearly((double)b.tc[2][3], (double)a.tc[2][3] / 2.0), "width_ratio divides q");
 
+    GlQuad_Build(&b, v, 1, 1.0, 3.0, 0.0, 0.0, 0.7f);
+    check(b.tc[2][3] == 0x1.e79e7cp-2f, "round stretch Q before dividing by width_ratio");
     GlQuad_Build(&c, v, 1, 0.5, 0.75, 0.0, 0.0, 0.0f);
     check(nearly((double)c.tc[2][3], 2.0 / 3.0), "width_ratio 0 leaves q alone");
 }
@@ -379,6 +397,7 @@ int main(void)
     test_perspective();
     test_zscale();
     test_identity();
+    test_quad_corners();
     test_quad_plain();
     test_quad_special();
     test_quad_width_ratio();

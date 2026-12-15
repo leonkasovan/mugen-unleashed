@@ -42,6 +42,7 @@
 #include <stdlib.h>
 #include "shader_src.h"
 #include "gl_size.h"
+#include "gl_mvp.h"
 #include "batchprof.h"
 #include "sffatlas.h"
 
@@ -1188,27 +1189,6 @@ static int Glr_Variant(const PalFx *fx, const GlrFx *t, int special)
     return mode + (special ? 6 : 0);
 }
 
-/*
- * Settings of a quad from its draw parameters: special (stretched with
- * top_stretch / bottom_stretch, offset with top_offset / bottom_offset or
- * squeezed with width_ratio), and the stretch factors (not above 0 means 1).
- */
-static int Glr_QuadSpecial(const DrawParams *dp, float *c0, float *c1)
-{
-    int special = !(1.0f == dp->top_stretch && 1.0f == dp->bottom_stretch && 0.0f == dp->top_offset && 0.0f == dp->bottom_offset &&
-                    1.0f == dp->width_ratio);
-
-    *c0 = dp->top_stretch;
-    *c1 = dp->bottom_stretch;
-    if (!(0.0f < *c0)) {
-        *c0 = 1.0f;
-    }
-    if (!(0.0f < *c1)) {
-        *c1 = 1.0f;
-    }
-    return special;
-}
-
 /* Sets the uniforms of a program. */
 static void Glr_SetUniforms(const GlProgram *prog, const PalFx *fx, const GlrFx *t, const GlTex *tex,
                             const DrawParams *dp, int mask)
@@ -1254,36 +1234,17 @@ static void Glr_SetUniforms(const GlProgram *prog, const PalFx *fx, const GlrFx 
 #ifndef MUGEN_VITA_GL
 static void Glr_QuadVertices(const float *v, const DrawParams *dp, float c0, float c1, int special)
 {
-    if (!special) {
-        g_glewMultiTexCoord2f(GLR_TEXTURE0, 0.0f, 0.0f);
-        glVertex2f(v[0], v[1]);
-        g_glewMultiTexCoord2f(GLR_TEXTURE0, 1.0f, 0.0f);
-        glVertex2f(v[2], v[3]);
-        g_glewMultiTexCoord2f(GLR_TEXTURE0, 0.0f, 1.0f);
-        glVertex2f(v[4], v[5]);
-        g_glewMultiTexCoord2f(GLR_TEXTURE0, 1.0f, 1.0f);
-    } else {
-        float q = (float)((double)c0 / c1);
-        double c2x2 = (double)dp->top_offset + dp->top_offset;
-        double c3x2;
-        float s;
-        if (0.0f != dp->width_ratio) {
-            q = (float)((double)q / dp->width_ratio);
+    GlQuadVerts quad;
+    GlQuad_Build(&quad, v, special, c0, c1, dp->top_offset, dp->bottom_offset, dp->width_ratio);
+    for (int i = 0; i < quad.count; i++) {
+        const float *tc = quad.tc[i];
+        if (special && i >= 2) {
+            g_glewMultiTexCoord4f(GLR_TEXTURE0, tc[0], tc[1], tc[2], tc[3]);
+        } else {
+            g_glewMultiTexCoord2f(GLR_TEXTURE0, tc[0], tc[1]);
         }
-        s = (float)(((1.0 - c0) - c2x2) * 0.5);
-        g_glewMultiTexCoord2f(GLR_TEXTURE0, s, 0.0f);
-        glVertex2f(v[0], v[1]);
-        s = (float)((c0 + 1.0 - c2x2) * 0.5);
-        g_glewMultiTexCoord2f(GLR_TEXTURE0, s, 0.0f);
-        glVertex2f(v[2], v[3]);
-        c3x2 = (double)dp->bottom_offset + dp->bottom_offset;
-        s = (float)(q * (((1.0 - c1) - c3x2) * 0.5));
-        g_glewMultiTexCoord4f(GLR_TEXTURE0, s, 1.0f, 0.0f, q);
-        glVertex2f(v[4], v[5]);
-        s = (float)(q * ((c1 + 1.0 - c3x2) * 0.5));
-        g_glewMultiTexCoord4f(GLR_TEXTURE0, s, 1.0f, 0.0f, q);
+        glVertex2f(quad.pos[i][0], quad.pos[i][1]);
     }
-    glVertex2f(v[6], v[7]);
 }
 #endif
 
@@ -1308,7 +1269,7 @@ void Gl_DrawQuadRgba(const PalFx *fx, GlTex *tex, float x0, float y0, float x1, 
     float v[8] = { x0, y0, x1, y1, x2, y2, x3, y3 };
     float c0, c1;
     int mask = dp->masked;
-    int special = Glr_QuadSpecial(dp, &c0, &c1);
+    int special = DrawParams_QuadSpecial(dp, &c0, &c1);
     GlrFx t;
     const GlProgram *prog;
     const GlrEffectProgram *effect = NULL;
@@ -1379,7 +1340,7 @@ void Gl_DrawQuadIndexed(const PalFx *fx, GlTex *tex, GlTex *pal, float x0, float
     float v[8] = { x0, y0, x1, y1, x2, y2, x3, y3 };
     float c0, c1;
     int mask = dp->masked;
-    int special = Glr_QuadSpecial(dp, &c0, &c1);
+    int special = DrawParams_QuadSpecial(dp, &c0, &c1);
     GlrFx t;
     const GlProgram *prog;
     const GlrEffectProgram *effect = NULL;
@@ -1940,7 +1901,7 @@ void Gl_DrawSprite(int sprite, const DrawParams *dp, SpriteSet *set)
     int paletted = spr->bpp <= 8;
     int rgba32 = spr->bpp == 32;
     int w, h;
-    float fw, fh, left, right;
+    float v[8];
     PalFx *fx;
 
     if (0.0f == dp->scale2_x || 0.0f == dp->scale2_y || 0.0f == dp->scale_x || 0.0f == dp->scale_y) {
@@ -1955,7 +1916,7 @@ void Gl_DrawSprite(int sprite, const DrawParams *dp, SpriteSet *set)
     int special;
     float rect[4], c0, c1;
     GlTex *page = NULL;
-    special = Glr_QuadSpecial(dp, &c0, &c1);
+    special = DrawParams_QuadSpecial(dp, &c0, &c1);
     /*
      * Port integration: a ShaderSet effect replaces the stock fragment body and
      * samples the sprite itself, so it needs the sprite's own texture and plain
@@ -2073,20 +2034,11 @@ void Gl_DrawSprite(int sprite, const DrawParams *dp, SpriteSet *set)
     GlBatch_Flush();
     Glr_SpriteBlend(blend, dp);
 
-    /* The quad: the top edge squeezed by width_ratio around width_anchor. */
-    fw = (float)w;
-    fh = (float)h;
-    left = 0.0f;
-    right = fw;
-    if (!(1.0f == dp->width_ratio)) {
-        float d = (float)((double)fw * dp->width_ratio - fw);
-        left = (float)(0.0 - (double)d * dp->width_anchor);
-        right = (float)((1.0 - dp->width_anchor) * d + fw);
-    }
+    GlQuad_Corners(v, w, h, dp->width_ratio, dp->width_anchor);
     if (paletted) {
-        Gl_DrawQuadIndexed(fx, tex, pal_tex, left, 0.0f, right, 0.0f, 0.0f, fh, fw, fh, dp);
+        Gl_DrawQuadIndexed(fx, tex, pal_tex, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], dp);
     } else {
-        Gl_DrawQuadRgba(fx, tex, left, 0.0f, right, 0.0f, 0.0f, fh, fw, fh, dp);
+        Gl_DrawQuadRgba(fx, tex, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], dp);
     }
     if (blended || rgba32) {
         glDisable(GL_BLEND);

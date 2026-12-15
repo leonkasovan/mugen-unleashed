@@ -2271,9 +2271,7 @@ void Gl_DrawSprite(int sprite, const DrawParams *dp, SpriteSet *set)
     GlSpriteMv mv;
     float positions[8];
     float texcoords[16];
-    float fw, fh, left, right;
-    float c0 = 1.0f;
-    float c1 = 1.0f;
+    float c0, c1;
     int special;
     PalFx *fx;
     GlMvp mvp;
@@ -2299,20 +2297,7 @@ void Gl_DrawSprite(int sprite, const DrawParams *dp, SpriteSet *set)
         return;
     }
     paletted = spr->bpp <= 8;
-    /*
-     * Stretched / tinted quad: same test as Glr_QuadSpecial, so the same quads
-     * are "special" on both backends and get the same texcoords.
-     */
-    special = !(1.0f == dp->top_stretch && 1.0f == dp->bottom_stretch && 0.0f == dp->top_offset &&
-                0.0f == dp->bottom_offset && 1.0f == dp->width_ratio);
-    c0 = dp->top_stretch;
-    c1 = dp->bottom_stretch;
-    if (!(0.0f < c0)) {
-        c0 = 1.0f;
-    }
-    if (!(0.0f < c1)) {
-        c1 = 1.0f;
-    }
+    special = DrawParams_QuadSpecial(dp, &c0, &c1);
     /* Modelview: the same terms, in the same order, as Gl_DrawSprite. */
     memset(&mv, 0, sizeof(mv));
     mv.paletted = paletted;
@@ -2349,46 +2334,11 @@ void Gl_DrawSprite(int sprite, const DrawParams *dp, SpriteSet *set)
         GlMvp_Multiply(&mvp, &g_glesProjection, &modelview);
     }
 
-    /* Quad corners: the top edge squeezed by width_ratio around width_anchor. */
-    fw = (float)spr->w;
-    fh = (float)spr->h;
-    left = 0.0f;
-    right = fw;
-    if (!(1.0f == dp->width_ratio)) {
-        float d = (float)((double)fw * dp->width_ratio - fw);
-
-        left = (float)(0.0 - (double)d * dp->width_anchor);
-        right = (float)((1.0 - dp->width_anchor) * d + fw);
-    }
-    positions[0] = left;  positions[1] = 0.0f;
-    positions[2] = right; positions[3] = 0.0f;
-    positions[4] = 0.0f;  positions[5] = fh;
-    positions[6] = fw;    positions[7] = fh;
-
-    /*
-     * Texture coordinates through the shared quad builder, so a stretched or
-     * tinted quad carries its projective Q exactly as the desktop path does.
-     * Straight sampling (q = 1 everywhere) was the earlier behaviour, which
-     * flattened the trapezoid: parallax and top/bottom-stretched quads sampled
-     * a linear ramp instead of the perspective-correct one.
-     */
     {
         GlQuadVerts quad;
-        float tc_flat[GL_QUAD_VERTEX_COUNT * 4];
-        int i;
-
-        GlQuad_Build(&quad, positions, special, (double)c0, (double)c1, (double)dp->top_offset,
-                     (double)dp->bottom_offset, dp->width_ratio);
-        for (i = 0; i < GL_QUAD_VERTEX_COUNT; i++) {
-            tc_flat[i * 4 + 0] = quad.tc[i][0];
-            tc_flat[i * 4 + 1] = quad.tc[i][1];
-            tc_flat[i * 4 + 2] = quad.tc[i][2];
-            tc_flat[i * 4 + 3] = quad.tc[i][3];
-            texcoords[i * 4 + 0] = tc_flat[i * 4 + 0];
-            texcoords[i * 4 + 1] = tc_flat[i * 4 + 1];
-            texcoords[i * 4 + 2] = tc_flat[i * 4 + 2];
-            texcoords[i * 4 + 3] = tc_flat[i * 4 + 3];
-        }
+        GlQuad_Corners(positions, spr->w, spr->h, dp->width_ratio, dp->width_anchor);
+        GlQuad_Build(&quad, positions, special, c0, c1, dp->top_offset, dp->bottom_offset, dp->width_ratio);
+        memcpy(texcoords, quad.tc, sizeof(texcoords));
     }
     /*
      * Port addition: skip a quad the clip rectangle would reject outright,

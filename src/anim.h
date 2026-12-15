@@ -65,6 +65,16 @@ MUGEN_ASSERT_OFFSET(DrawParams, alpha_src, 0x50);
 MUGEN_ASSERT_OFFSET(DrawParams, flags, 0x5C);
 MUGEN_ASSERT_SIZE(DrawParams, 0x60);
 
+/* Classify the quad using the raw draw parameters, not the fallback stretch:
+ * zero, negative and unordered stretches still select projective sampling. */
+static inline int DrawParams_QuadSpecial(const DrawParams *dp, float *top, float *bottom)
+{
+    *top = dp->top_stretch > 0.0f ? dp->top_stretch : 1.0f;
+    *bottom = dp->bottom_stretch > 0.0f ? dp->bottom_stretch : 1.0f;
+    return !(dp->top_stretch == 1.0f && dp->bottom_stretch == 1.0f &&
+             dp->top_offset == 0.0f && dp->bottom_offset == 0.0f && dp->width_ratio == 1.0f);
+}
+
 /* ---- animations ---- */
 
 /* AnimElem.flags */

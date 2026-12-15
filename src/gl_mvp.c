@@ -240,6 +240,22 @@ void GlQuad_Interleave(float *out, const GlQuadVerts *q)
     }
 }
 
+void GlQuad_Corners(float v[8], int width, int height, float width_ratio, float width_anchor)
+{
+    float fw = (float)width, fh = (float)height;
+    float left = 0.0f, right = fw;
+    if (!(1.0f == width_ratio)) {
+        /* Preserve the original float store before applying the anchor. */
+        float d = (float)((double)fw * width_ratio - fw);
+        left = (float)(0.0 - (double)d * width_anchor);
+        right = (float)((1.0 - width_anchor) * d + fw);
+    }
+    v[0] = left;  v[1] = 0.0f;
+    v[2] = right; v[3] = 0.0f;
+    v[4] = 0.0f;  v[5] = fh;
+    v[6] = fw;    v[7] = fh;
+}
+
 void GlQuad_Build(GlQuadVerts *out, const float *v, int special, double c0, double c1, double top_offset,
                   double bottom_offset, float width_ratio)
 {

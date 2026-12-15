@@ -1,5 +1,5 @@
 /*
- * GLES draw path: MVP construction and quad vertex generation.
+ * GLES MVP construction and shared sprite quad geometry.
  *
  * RENDERING_PLAN.md sections 11 (V3) and 12: GLES has no fixed-function
  * matrix stack and no immediate mode, so the desktop renderer's
@@ -9,7 +9,7 @@
  *   1. MVP matrices built on the CPU, reproducing what Gl_SetupView
  *      (src/glrender.c) leaves on the GL matrix stack: the orthographic or
  *      perspective projection, the follow-up glTranslated, and the z scale.
- *   2. Quad vertex + texcoord generation reproducing Glr_QuadVertices,
+ *   2. Sprite corners and texcoords shared with desktop GL and vitaGL,
  *      including the projective Q of stretched quads.
  *
  * Both are pure CPU math with no GL calls, so they are unit-tested on the
@@ -67,14 +67,17 @@ void GlMvp_Multiply(GlMvp *out, const GlMvp *projection, const GlMvp *modelview)
 void GlMvp_Transform(const GlMvp *mvp, float x, float y, float z, float *x_out, float *y_out, float *z_out,
                      float *w_out);
 
+/* Local-space corners in triangle strip order. Only the top edge is scaled
+ * by width_ratio about width_anchor; the bottom edge stays at full width. */
+void GlQuad_Corners(float v[8], int width, int height, float width_ratio, float width_anchor);
+
 /*
- * Fills the four corners and texcoords of a sprite quad, mirroring
- * Glr_QuadVertices:
+ * Copies the four supplied corners and generates their texture coordinates:
  *
  *  - not special: texcoords (0,0), (1,0), (0,1), (1,1) -- straight sampling.
  *  - special (stretched quad): the bottom edge carries a projective Q so the
  *    perspective-correct sampler keeps the trapezoid. top_offset and
- *    bottom_offset shift the vertical texcoords; width_ratio divides Q.
+ *    bottom_offset shift s on their respective edges; width_ratio divides Q.
  *
  * The float order of the desktop code is preserved on purpose: the offsets
  * are doubled in double, `s` is computed as `(offset - doubled) * 0.5`, and

@@ -994,12 +994,30 @@ static void test_effect_cache(void)
     puts("ok: ShaderSet caches each sprite family and reuses compile failures");
 }
 
+static void test_quad_classification(void)
+{
+    DrawParams dp = {0};
+    float top, bottom;
+    dp.width_ratio = dp.top_stretch = dp.bottom_stretch = 1.0f;
+    assert(!DrawParams_QuadSpecial(&dp, &top, &bottom));
+    dp.top_offset = 0.25f;
+    assert(DrawParams_QuadSpecial(&dp, &top, &bottom));
+    dp.top_offset = 0.0f;
+    dp.top_stretch = -2.0f;
+    dp.bottom_stretch = NAN;
+    assert(DrawParams_QuadSpecial(&dp, &top, &bottom) && top == 1 && bottom == 1);
+    dp.top_stretch = 1.0f;
+    dp.bottom_stretch = 0.0f;
+    assert(DrawParams_QuadSpecial(&dp, &top, &bottom) && bottom == 1);
+}
+
 int main(void)
 {
 #ifdef TEST_EXPECT_BITS
     assert(sizeof(void *)*8 == TEST_EXPECT_BITS);
 #endif
     printf("abi: %u-bit build\n",(unsigned)(sizeof(void *)*8));
+    test_quad_classification();
     install();
 #ifndef TEST_GLES
     test_stream_reservation();
