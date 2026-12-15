@@ -2,7 +2,8 @@
 
 SFF 3.00 is a mugen-unleashed extension. Run `sffcli --atlas fight.sff` to
 write `atlas.fight.sff` in the same directory. The input can be SFF 1.01, 2.00
-or 2.01. Existing destinations are refused. Inspect the result with
+or 2.01. Existing destinations are refused, and larger results are skipped
+unless you pass `--allow-larger`. Inspect the result with
 `sffcli atlas.fight.sff` or extract its individual sprites with
 `sffcli --export atlas.fight.sff`.
 

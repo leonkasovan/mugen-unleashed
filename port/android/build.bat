@@ -196,7 +196,11 @@ if "%VIDEO_BG%"=="1" (
             if not defined FF_SH for %%S in (sh.exe) do set "FF_SH=%%~$PATH:S"
             if not defined FF_SH (
                 echo error: no sh.exe found to run the FFmpeg fetch script
-                echo        Install w64devkit, or use --no-video.
+                echo        From the repository root, run:
+                echo          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 --setup --build64
+                echo        Point W64DEVKIT_DIR at the selected kit; for a fresh install:
+                echo          set "W64DEVKIT_DIR=%ROOT%\build\toolchains\w64devkit"
+                echo        Or use --no-video.
                 goto fail
             )
             "!FF_SH!" "%ROOT%\tools\fetch_ffmpeg.sh"

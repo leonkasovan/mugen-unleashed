@@ -35,8 +35,7 @@
     attempt, so a dead connection cannot hang a build forever.
 
 .PARAMETER Quiet
-    Print errors only. Used by the repository-root build.bat, which reports
-    each download once in its own format.
+    Print errors only, for callers that report downloads themselves.
 
     Progress is printed as a percentage line every couple of seconds; a
     transfer that makes no progress for -StallSeconds is abandoned but its

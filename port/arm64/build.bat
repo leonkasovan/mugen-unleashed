@@ -184,9 +184,10 @@ if not defined KIT call :try_kit "C:\x86devkit"
 if not defined KIT for %%D in ("%PATH:;=" "%") do call :try_kit "%%~D"
 if not defined KIT (
     echo error: no devkit found: need make.exe and sh.exe in the same bin directory.
-    echo        Install w64devkit or x86devkit ^(build.bat does both^), or point
-    echo        MUGEN_WIN_KIT at one, for example:
-    echo          set MUGEN_WIN_KIT=C:\w64devkit
+    echo        From the repository root, run:
+    echo          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 --setup --build64
+    echo        Point MUGEN_WIN_KIT at the selected kit; for a fresh install:
+    echo          set "MUGEN_WIN_KIT=%ROOT%\build\toolchains\w64devkit"
     exit /b 1
 )
 set "KITBIN=%KIT%\bin"

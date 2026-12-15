@@ -752,9 +752,19 @@ static int load_pixels(Sff *sff, const Sprite *s, Byte **encoded, Byte **pixels)
         *pixels = *encoded;
         return 1;
     }
-    if (s->format != PCX && (s->size < 4 || le32(data) != length ||
-        (uint64_t)length > (uint64_t)(s->size - 4) * 1032))
-        return fail(sff, "invalid decoded sprite length");
+    if (s->format != PCX) {
+        if (s->size < 4 || (uint64_t)length > (uint64_t)(s->size - 4) * 1032)
+            return fail(sff, "invalid decoded sprite length");
+        uint32_t declared = le32(data);
+        /* Some legacy indexed SFF writers stored the decoded length in bits.
+         * Accept exactly that spelling for the old packet codecs only. The
+         * bounded decoders below still have to produce exactly length bytes;
+         * the prefix is never used to size an allocation. */
+        if (declared != length &&
+            !((s->format == RLE8 || s->format == RLE5 || s->format == LZ5) &&
+              declared % 8 == 0 && declared / 8 == length))
+            return fail(sff, "invalid decoded sprite length");
+    }
     *pixels = malloc(length);
     if (!*pixels)
         return fail(sff, "out of memory decoding a sprite");
@@ -1836,7 +1846,22 @@ static int write_archive(Sff *sff, FILE *out, uint32_t ldata, unsigned target, u
     return ok;
 }
 
-static int optimize_sff(Sff *sff, const char *path, unsigned target)
+enum FileResult { FILE_FAILED, FILE_DONE, FILE_SKIPPED };
+
+/* Only remove files this invocation created and closed successfully. */
+static int check_output_size(Sff *sff, const char *path, uint32_t size, int allow_larger)
+{
+    if (size <= sff->size)
+        return FILE_DONE;
+    if (!allow_larger && remove(path) != 0)
+        return fail(sff, "could not remove the oversized output");
+    fprintf(stderr, "sffcli: warning: %s: output is larger (%" PRIu32 " -> %" PRIu32
+                    " bytes); %s\n", path, sff->size, size,
+            allow_larger ? "kept because of --allow-larger" : "skipped, original unchanged");
+    return allow_larger ? FILE_DONE : FILE_SKIPPED;
+}
+
+static int optimize_sff(Sff *sff, const char *path, unsigned target, int allow_larger)
 {
     uint64_t tables_end = HEADER_SIZE + (uint64_t)sff->palette_count * PALETTE_NODE +
                           (uint64_t)sff->sprite_count * SPRITE_NODE;
@@ -1844,8 +1869,12 @@ static int optimize_sff(Sff *sff, const char *path, unsigned target)
         return fail(sff, "archive tables exceed the SFF v2 sprite and palette field limits");
     for (uint32_t i = 0; i < sff->sprite_count; ++i) {
         const Sprite *s = &sff->sprites[i];
-        if (s->group < 0 || s->number < 0)
-            return fail(sff, "SFF v2 cannot preserve a negative v1 sprite ID");
+        if (s->group < 0 || s->number < 0) {
+            fprintf(stderr, "sffcli: warning: %s: signed sprite ID %d,%d cannot be represented "
+                            "in unsigned SFF v2 fields; skipped, use --atlas to preserve it\n",
+                    path, s->group, s->number);
+            return FILE_SKIPPED;
+        }
         if (s->depth <= 8 && s->palette == NO_PALETTE && sff->palette_count > UINT16_MAX)
             return fail(sff, "SFF v2 cannot encode this sprite without a palette assignment");
     }
@@ -1860,8 +1889,14 @@ static int optimize_sff(Sff *sff, const char *path, unsigned target)
         remove(path);
         return 0;
     }
+    int result = check_output_size(sff, path, out_size, allow_larger);
+    if (result != FILE_DONE)
+        return result;
+    if (sff->version == V101 && sff->sprite_count != 0)
+        fprintf(stderr, "sffcli: warning: %s: signed SFF v1 sprite IDs written as unsigned SFF v2; values preserved\n",
+                path);
     printf("Wrote %s (SFF 2.01, %" PRIu32 " -> %" PRIu32 " bytes)\n", path, sff->size, out_size);
-    return 1;
+    return FILE_DONE;
 }
 
 /* Stable shelves in archive order. Each sample format has one active page. */
@@ -1992,7 +2027,7 @@ static int write_atlas_tables(FILE *out, Sff *sff, const PackedRecord *pal, uint
     return 1;
 }
 
-static int atlas_sff(Sff *sff, const char *path)
+static int atlas_sff(Sff *sff, const char *path, int allow_larger)
 {
     if (sff->version == V300) return fail(sff, "input is already an atlas");
     if (sff->palette_count > 65536) return fail(sff, "palette slots exceed atlas format limit");
@@ -2015,15 +2050,21 @@ static int atlas_sff(Sff *sff, const char *path)
         remove(path);
         return fail(sff, sff->error ? sff->error : "could not write atlas");
     }
+    int result = check_output_size(sff, path, writer.pos, allow_larger);
+    if (result != FILE_DONE)
+        return result;
+    if (sff->version != V101 && sff->sprite_count != 0)
+        fprintf(stderr, "sffcli: warning: %s: unsigned SFF v2 sprite IDs written as signed SFF v3; values preserved\n",
+                path);
     printf("Wrote %s (SFF 3.00, %u pages, %u bytes)\n", path, sff->page_count, writer.pos);
-    return 1;
+    return FILE_DONE;
 }
 
 /* ------------------------------------------------------- recursive directory mode */
 
 /* The per-file options, so the directory walker can reuse the single-file path. */
 typedef struct {
-    int exporting, optimizing, atlasing;
+    int exporting, optimizing, atlasing, allow_larger;
     unsigned target;
 } Options;
 
@@ -2185,29 +2226,30 @@ static int collect_sff(const char *dir, PathList *list)
 }
 #endif
 
-/* Runs one input through the selected operation. Errors go to stderr. */
+/* Runs one input through the selected operation. Warnings and errors go to stderr. */
 static int process_file(const Options *opt, const char *input)
 {
     char *output = NULL;
     Sff sff = {0};
-    int ok = open_sff(&sff, input);
-    if (ok) {
+    int result = FILE_FAILED;
+    if (open_sff(&sff, input)) {
         if (opt->optimizing && sff.version == V300) {
-            ok = fail(&sff, "--optimize accepts legacy SFF inputs");
+            fail(&sff, "--optimize accepts legacy SFF inputs");
         } else if (opt->exporting || opt->optimizing || opt->atlasing) {
             output = output_path(&sff, input, opt->atlasing ? 2 : opt->optimizing);
-            ok = output && (opt->exporting ? export_sff(&sff, output)
-                            : opt->atlasing ? atlas_sff(&sff, output)
-                                            : optimize_sff(&sff, output, opt->target));
+            if (output)
+                result = opt->exporting ? export_sff(&sff, output)
+                         : opt->atlasing ? atlas_sff(&sff, output, opt->allow_larger)
+                                         : optimize_sff(&sff, output, opt->target, opt->allow_larger);
         } else {
-            ok = inspect_sff(&sff, input);
+            result = inspect_sff(&sff, input);
         }
     }
-    if (!ok)
+    if (result == FILE_FAILED)
         fprintf(stderr, "sffcli: %s: %s\n", output ? output : input, sff.error);
     free(output);
     close_sff(&sff);
-    return ok;
+    return result;
 }
 
 static void usage(FILE *out)
@@ -2216,13 +2258,15 @@ static void usage(FILE *out)
           "  sffcli                         Show usage\n"
           "  sffcli input.sff               List sprites and palettes\n"
           "  sffcli --export input.sff      Export PNGs to input/ beside the archive\n"
-          "  sffcli --atlas input.sff       Write atlas.input.sff as SFF v3.00\n"
-          "  sffcli --optimize [--format lz4|lz5|rle8] input.sff\n"
+          "  sffcli --atlas [--allow-larger] input.sff\n"
+          "                                 Write atlas.input.sff as SFF v3.00\n"
+          "  sffcli --optimize [--format lz4|lz5|rle8] [--allow-larger] input.sff\n"
           "                                 Write opt.input.sff as SFF v2.01 beside the\n"
           "                                 archive; --format picks the sprite codec\n"
           "                                 (default lz4). Sprites that the chosen codec\n"
           "                                 cannot shrink stay raw. lz5 masks to 5 bits,\n"
           "                                 so it is only used for pixels 0..31.\n"
+          "  Larger converted archives are skipped unless --allow-larger is set.\n"
           "\n"
           "  input may be a directory: every *.sff below it is processed\n"
           "  recursively with the same operation, and progress is reported.\n"
@@ -2294,8 +2338,11 @@ static int process_directory(const Options *opt, const char *dir)
         }
         putchar('\n');
         fflush(stdout);
-        if (!process_file(opt, list.items[i]))
+        int result = process_file(opt, list.items[i]);
+        if (result == FILE_FAILED)
             ++failures;
+        else if (result == FILE_SKIPPED)
+            ++skipped;
     }
     printf("%zu file%s processed, %d skipped, %d failed\n", list.count,
            list.count == 1 ? "" : "s", skipped, failures);
@@ -2310,18 +2357,24 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    /* --format lz4|lz5|rle8 may follow --optimize; default lz4. */
-    Options opt = {0, 0, 0, LZ4F};
+    Options opt = {0, 0, 0, 0, LZ4F};
     int argi = 1;
     if (!strcmp(argv[argi], "--export")) { opt.exporting = 1; argi++; }
     else if (!strcmp(argv[argi], "--optimize")) { opt.optimizing = 1; argi++; }
     else if (!strcmp(argv[argi], "--atlas")) { opt.atlasing = 1; argi++; }
-    if (opt.optimizing && argi < argc && !strcmp(argv[argi], "--format")) {
-        if (argi + 1 >= argc || !parse_format(argv[argi + 1], &opt.target)) {
-            fprintf(stderr, "sffcli: --format needs lz4, lz5 or rle8\n");
-            return 2;
+    while ((opt.optimizing || opt.atlasing) && argi < argc) {
+        if (!strcmp(argv[argi], "--allow-larger")) {
+            opt.allow_larger = 1;
+            argi++;
+        } else if (opt.optimizing && !strcmp(argv[argi], "--format")) {
+            if (argi + 1 >= argc || !parse_format(argv[argi + 1], &opt.target)) {
+                fprintf(stderr, "sffcli: --format needs lz4, lz5 or rle8\n");
+                return 2;
+            }
+            argi += 2;
+        } else {
+            break;
         }
-        argi += 2;
     }
     if (!opt.atlasing && !opt.exporting && !opt.optimizing &&
         (argc != 2 || argv[1][0] == '-')) {
@@ -2335,5 +2388,5 @@ int main(int argc, char **argv)
     const char *input = argv[argi];
     if (is_directory(input))
         return process_directory(&opt, input) ? 1 : 0;
-    return process_file(&opt, input) ? 0 : 1;
+    return process_file(&opt, input) == FILE_FAILED ? 1 : 0;
 }

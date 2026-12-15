@@ -37,17 +37,19 @@ def archive(path):
     path.write_bytes(head + nodes + b''.join(struct.pack('<HHHHII', *p) for p in palettes) + data)
 
 
-def run(cli, *args, success=True):
+def run(cli, *args, success=True, warning=None):
     p = subprocess.run([cli, *args], capture_output=True, timeout=60)
     assert (p.returncode == 0) == success, (args, p.stderr)
+    if warning is not None:
+        assert b'warning:' in p.stderr and warning in p.stderr, (args, p.stderr)
     return p.stdout
 
 
 def compare(cli, source):
     atlas = source.with_name('atlas.' + source.name)
-    run(cli, '--atlas', source)
+    run(cli, '--atlas', '--allow-larger', source)
     saved = atlas.read_bytes()
-    run(cli, '--atlas', source, success=False)
+    run(cli, '--atlas', '--allow-larger', source, success=False)
     assert atlas.read_bytes() == saved
     run(cli, '--atlas', atlas, success=False)
     assert not atlas.with_name('atlas.' + atlas.name).exists()
@@ -60,9 +62,115 @@ def compare(cli, source):
     assert actual and actual == files(source)
     print(source.name, len(actual), 'identical PNGs')
     atlas.unlink()
-    run(cli, '--atlas', source)
+    run(cli, '--atlas', '--allow-larger', source)
     assert atlas.read_bytes() == saved
     return atlas
+
+
+def check_legacy_lengths(cli, directory):
+    # Old indexed banks can write the decoded extent in bits. Exercise all
+    # three packet codecs, with identical canonical byte-prefixed fixtures.
+    palette = bytes([0, 0, 0, 0, 255, 255, 255, 255])
+    packets = [(2, 8, bytes([0x40 | 30, 1])),
+               (3, 5, bytes([29, 0x80, 1])),
+               (4, 5, bytes([0, 1, 22]))]
+    data = bytearray(palette)
+    nodes = bytearray()
+    offsets = []
+    for i, (codec, depth, payload) in enumerate(packets):
+        offsets.append(len(data))
+        data.extend(struct.pack('<I', 30) + payload)
+        nodes.extend(struct.pack('<HHHHhhHBBIIHH', 0, i, 30, 1, 0, 0, 0, codec,
+                                 depth, offsets[-1], len(payload) + 4, 0, 0))
+    palat = 512 + len(nodes)
+    ldata = palat + 16
+    head = bytearray(512)
+    head[:12] = b'ElecbyteSpr\0'
+    struct.pack_into('<I', head, 12, 0x02000000)
+    struct.pack_into('<I', head, 24, 0x02000000)
+    struct.pack_into('<8I', head, 36, 512, len(packets), palat, 1, ldata,
+                     len(data), ldata + len(data), 0)
+    canonical = bytes(head + nodes + struct.pack('<HHHHII', 1, 1, 2, 0, 0, len(palette)) + data)
+    legacy = bytearray(canonical)
+    for offset in offsets:
+        struct.pack_into('<I', legacy, ldata + offset, 30 * 8)
+    reference = directory / 'byte-prefix.sff'
+    original = directory / 'bit-prefix.sff'
+    reference.write_bytes(canonical)
+    original.write_bytes(legacy)
+    repacked = directory / 'opt.bit-prefix.sff'
+    run(cli, '--optimize', original, warning=b'output is larger')
+    assert not repacked.exists() and original.read_bytes() == legacy
+    batch = directory / 'oversize-batch'
+    batch.mkdir()
+    (batch / original.name).write_bytes(legacy)
+    summary = run(cli, '--optimize', batch, warning=b'output is larger')
+    assert b'1 file processed, 1 skipped, 0 failed' in summary
+    assert not (batch / repacked.name).exists()
+    run(cli, '--optimize', '--allow-larger', original, warning=b'kept because of --allow-larger')
+
+    def exported(path):
+        run(cli, '--export', path)
+        return {p.name: p.read_bytes() for p in path.with_suffix('').glob('*.png')}
+
+    expected = exported(reference)
+    assert len(expected) == len(packets)
+    assert exported(original) == exported(repacked) == expected
+    output = repacked.read_bytes()
+    sprite_records = struct.unpack_from('<I', output, 36)[0]
+    output_ldata = struct.unpack_from('<I', output, 52)[0]
+    assert output[sprite_records + 14] == 13  # repeated pixels encode as LZ4
+    payload = output_ldata + struct.unpack_from('<I', output, sprite_records + 16)[0]
+    assert struct.unpack_from('<I', output, payload)[0] == 30
+
+    bad = directory / 'bad-prefix.sff'
+    # Wrong units, wrong decoded extent, and an attempted bit prefix on LZ4.
+    for blob, index, replacement in [(legacy, ldata + offsets[0], struct.pack('<I', 30 * 7)),
+                                      (legacy, ldata + offsets[0] + 4, bytes([0x40 | 31])),
+                                      (output, payload, struct.pack('<I', 30 * 8))]:
+        damaged = bytearray(blob)
+        damaged[index:index + len(replacement)] = replacement
+        bad.write_bytes(damaged)
+        run(cli, '--optimize', bad, success=False)
+        assert not (directory / 'opt.bad-prefix.sff').exists()
+
+
+def check_signed_v1(cli, directory):
+    source = directory / 'signed-v1.sff'
+    head = bytearray(512)
+    head[:12] = b'ElecbyteSpr\0'
+    struct.pack_into('<5I', head, 12, 0x01000100, 1, 1, 512, 32)
+    pcx = bytearray(128)
+    pcx[:4] = bytes([10, 5, 1, 8])
+    struct.pack_into('<H', pcx, 8, 1)  # 2x1 indexed sprite
+    pcx[19:22] = bytes([255, 255, 255])
+    pcx[65] = 1
+    struct.pack_into('<H', pcx, 66, 2)
+    pcx.extend(bytes([0, 1]))
+    node = bytearray(32)
+    struct.pack_into('<IIhhhh', node, 0, 0, len(pcx), 0, 0, 1, -9981)
+    source.write_bytes(head + node + pcx)
+    run(cli, '--optimize', source, warning=b'signed sprite ID 1,-9981')
+    assert not source.with_name('opt.' + source.name).exists()
+    run(cli, '--atlas', source, warning=b'output is larger')
+    assert not source.with_name('atlas.' + source.name).exists()
+    assert source.read_bytes() == head + node + pcx
+    atlas = compare(cli, source)
+    blob = atlas.read_bytes()
+    table = struct.unpack_from('<I', blob, 36)[0]
+    assert struct.unpack_from('<ii', blob, table) == (1, -9981)
+
+    unsigned = directory / 'representable-v1.sff'
+    struct.pack_into('<h', node, 14, 9981)
+    unsigned.write_bytes(head + node + pcx)
+    run(cli, '--optimize', '--allow-larger', unsigned,
+        warning=b'signed SFF v1 sprite IDs written as unsigned')
+    repacked = unsigned.with_name('opt.' + unsigned.name)
+    v2 = repacked.read_bytes()
+    table = struct.unpack_from('<I', v2, 36)[0]
+    assert struct.unpack_from('<HH', v2, table) == (1, 9981)
+    run(cli, '--atlas', '--allow-larger', repacked,
+        warning=b'unsigned SFF v2 sprite IDs written as signed')
 
 
 def main():
@@ -71,6 +179,8 @@ def main():
     scratch.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=scratch) as d:
         d = Path(d)
+        check_legacy_lengths(cli, d)
+        check_signed_v1(cli, d)
         source = d / 'fixture.sff'
         archive(source)
         atlas = compare(cli, source)

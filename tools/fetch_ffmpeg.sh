@@ -26,7 +26,7 @@
 # and digest (for a mirrored or re-published release).
 #
 # POSIX sh on purpose: port/psvita and port/android call it from their devkit
-# shell, the Makefile and build.bat from the w64devkit's sh.exe, and build.sh
+# shell, the Makefile and Windows ports from the w64devkit's sh.exe, and build.sh
 # from the host shell.
 set -eu
 

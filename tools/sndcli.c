@@ -14,10 +14,12 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <libgen.h>
+#include <limits.h>
 #ifdef _WIN32
 #include <io.h>
 #include <share.h>
 #define fileno _fileno
+#define fdopen _fdopen
 #define fstat _fstat
 #define stat_struct struct _stat
 #else
@@ -79,6 +81,29 @@ static sf_count_t mem_tell(void* user_data) {
     return ((MemFile*)user_data)->pos;
 }
 
+/* Keep file descriptors in the tool's CRT, not the libsndfile DLL's. */
+static sf_count_t file_len(void* user_data) {
+    FILE* file = user_data;
+    long pos = ftell(file);
+    if (pos < 0 || fseek(file, 0, SEEK_END) != 0) return -1;
+    long len = ftell(file);
+    return fseek(file, pos, SEEK_SET) == 0 ? len : -1;
+}
+static sf_count_t file_seek(sf_count_t offset, int whence, void* user_data) {
+    FILE* file = user_data;
+    if (offset < LONG_MIN || offset > LONG_MAX || fseek(file, (long)offset, whence) != 0) return -1;
+    return ftell(file);
+}
+static sf_count_t file_read(void* ptr, sf_count_t count, void* user_data) {
+    return fread(ptr, 1, (size_t)count, user_data);
+}
+static sf_count_t file_write(const void* ptr, sf_count_t count, void* user_data) {
+    return fwrite(ptr, 1, (size_t)count, user_data);
+}
+static sf_count_t file_tell(void* user_data) {
+    return ftell(user_data);
+}
+
 // =============================================================
 //   CORE CONVERSION LOGIC
 // =============================================================
@@ -128,17 +153,33 @@ static unsigned char* convert_generic(const unsigned char* wavData, size_t wavSi
     snprintf(tmpName, sizeof(tmpName), "tmp_convert.%s", ext);
 #ifdef _WIN32
     int tfd = -1;
-    SNDFILE* out = NULL;
-    if (_sopen_s(&tfd, tmpName, _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY,
-                 _SH_DENYNO, _S_IREAD | _S_IWRITE) == 0) {
-        out = sf_open_fd(tfd, SFM_WRITE, &outInfo, SF_TRUE);
-        if (!out) {
-            _close(tfd);
-        }
-    }
+    int open_error = _sopen_s(&tfd, tmpName, _O_CREAT | _O_EXCL | _O_RDWR | _O_BINARY,
+                              _SH_DENYRW, _S_IREAD | _S_IWRITE);
 #else
-    SNDFILE* out = sf_open(tmpName, SFM_WRITE, &outInfo);
+    int tfd = open(tmpName, O_CREAT | O_EXCL | O_RDWR, S_IRUSR | S_IWUSR);
+    int open_error = tfd < 0 ? errno : 0;
 #endif
+    if (open_error != 0) {
+        fprintf(stderr, "%s: %s\n", tmpName, strerror(open_error));
+        sf_close(snd);
+        return NULL;
+    }
+    FILE* tmp = fdopen(tfd, "w+b");
+    if (tmp == NULL) {
+        perror(tmpName);
+#ifdef _WIN32
+        _close(tfd);
+#else
+        close(tfd);
+#endif
+        remove(tmpName);
+        sf_close(snd);
+        return NULL;
+    }
+    SF_INFO outInfo = sfinfo;
+    outInfo.format = targetFormat;
+    SF_VIRTUAL_IO output_vio = { file_len, file_seek, file_read, file_write, file_tell };
+    SNDFILE* out = sf_open_virtual(&output_vio, SFM_WRITE, &outInfo, tmp);
     if (!out) {
         // Specific check for missing MP3 support in library
         if ((targetFormat & SF_FORMAT_SUBMASK) == SF_FORMAT_MPEG_LAYER_III) {
@@ -148,6 +189,8 @@ static unsigned char* convert_generic(const unsigned char* wavData, size_t wavSi
              }
         }
         fprintf(stderr, "libsndfile: cannot open encoder for %s: %s\n", ext, sf_strerror(NULL));
+        fclose(tmp);
+        remove(tmpName);
         sf_close(snd);
         return NULL;
     }
@@ -186,31 +229,21 @@ static unsigned char* convert_generic(const unsigned char* wavData, size_t wavSi
     // 5. Read the encoded file back into memory.
     unsigned char* buf = NULL;
     size_t size = 0;
-    if (!failed) {
-        FILE* tmp = fopen(tmpName, "rb");
-        if (tmp != NULL) {
-            long length;
-            if (fseek(tmp, 0, SEEK_END) == 0 && (length = ftell(tmp)) > 0 &&
-                fseek(tmp, 0, SEEK_SET) == 0) {
-                buf = malloc((size_t)length);
-                if (buf != NULL &&
-                    (fread(buf, 1, (size_t)length, tmp) != (size_t)length || fclose(tmp) != 0)) {
-                    free(buf);
-                    buf = NULL;
-                } else if (buf == NULL) {
-                    fclose(tmp);
-                }
-                if (buf != NULL) {
-                    size = (size_t)length;
-                }
-            } else {
-                fclose(tmp);
-            }
+    long length;
+    if (!failed && !ferror(tmp) && fseek(tmp, 0, SEEK_END) == 0 && (length = ftell(tmp)) > 0 &&
+        fseek(tmp, 0, SEEK_SET) == 0) {
+        size = (size_t)length;
+        buf = malloc(size);
+        if (buf != NULL && fread(buf, 1, size, tmp) != size) {
+            free(buf);
+            buf = NULL;
         }
     }
-    remove(tmpName); // Delete temp file
+    failed = fclose(tmp) != 0;
+    remove(tmpName);
 
-    if (buf == NULL) {
+    if (buf == NULL || failed) {
+        free(buf);
         fprintf(stderr, "libsndfile: encoding to %s failed\n", ext);
         return NULL;
     }
@@ -296,7 +329,7 @@ static FILE* create_output(const char* path) {
 
 // Process a single SND file
 int process_snd_file(const char* input_path, Options opts) {
-    // Generate output filename: z.<basename> in the same directory as input
+    // Generate output filename: opt.<basename> in the same directory as input
     char output_path[512];
     char* full_path = input_path ? strdup(input_path) : NULL;
     if (full_path == NULL) {
@@ -326,15 +359,15 @@ int process_snd_file(const char* input_path, Options opts) {
         snprintf(dir_path, sizeof(dir_path), "%s", full_path);
     }
     
-    // skip if basename already starts with 'z.'
-    if (strncmp(basename, "z.", 2) == 0) {
+    // Do not re-encode either current or legacy converter output.
+    if (strncmp(basename, "opt.", 4) == 0 || strncmp(basename, "z.", 2) == 0) {
         free(full_path);
         return 0;
     }
     
     // Output goes to the same directory as input
     {
-        int n = snprintf(output_path, sizeof(output_path), "%s/z.%s", dir_path, basename);
+        int n = snprintf(output_path, sizeof(output_path), "%s/opt.%s", dir_path, basename);
         if (n < 0 || (size_t)n >= sizeof(output_path)) {
             fprintf(stderr, "Output path too long: %s/%s\n", dir_path, basename);
             free(full_path);
@@ -396,7 +429,7 @@ int process_snd_file(const char* input_path, Options opts) {
      * first offset, which pointed at wherever the input's first record was).
      * Unexpected end-of-data (an empty input has no oFirst to copy) still
      * leaves a usable header. Every write is checked; a failure removes the
-     * partial destination below instead of leaving a corrupt z.*.snd.
+     * partial destination below instead of leaving a corrupt opt.*.snd.
      */
     hdr.oFirst = (uint32_t)sizeof(Header);
     int failed = fwrite(&hdr, sizeof(hdr), 1, out) != 1;
@@ -564,6 +597,7 @@ void scan_directory(const char* path, Options opts) {
 int main(int argc, char** argv) {
     if (argc < 2) {
         printf("Usage: %s <workdir> [options]\n", argv[0]);
+        printf("Writes opt.<name>.snd beside each source; skips opt.* and legacy z.* inputs.\n");
         printf("Options:\n");
         printf("  -t <ratio>   Compression ratio threshold (default: 0.30 = 30%%)\n");
         printf("  -r           Recursive directory scan\n");

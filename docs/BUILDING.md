@@ -4,7 +4,7 @@ Run the commands from the repository root unless noted otherwise. Start with the
 
 | Target | Build host | Entry point | Main output |
 |---|---|---|---|
-| [Windows 32-bit or 64-bit](#windows) | Windows | [`build.ps1`](../build.ps1) or [`build.bat`](../build.bat) | `mugen-win32.exe` / `mugen-win64.exe` |
+| [Windows 32-bit or 64-bit](#windows) | Windows | [`build.ps1`](../build.ps1) | `mugen-win32.exe` / `mugen-win64.exe` |
 | [Native Linux](#native-linux) | Linux | [`build.sh`](../build.sh) | `mugen-linux-x64`, `mugen-linux-x86` or `mugen-linux-arm64` |
 | [Linux ARM64 handheld](#linux-arm64-cross-build) | Windows | [`port/arm64/build.bat`](../port/arm64/build.bat) | `mugen-linux-arm64` |
 | [Android ARM64](#android) | Windows | [`port/android/build.bat`](../port/android/build.bat) | `mugen-android-arm64-v8a.apk` |
@@ -12,7 +12,7 @@ Run the commands from the repository root unless noted otherwise. Start with the
 
 Build products go under `build/`; downloads and setup scratch space normally go in `build/downloads/` and `build/tmp/`. Windows scripts can fetch setup inputs with the shared PowerShell downloader (BITS, optional `curl.exe`, then `Invoke-WebRequest`); no separately installed `curl` or `wget` is needed. Build-time compilers, SDKs and runtime graphics requirements still apply.
 
-For the standalone sprite, sound bank and path-checking utilities, see the [asset tools guide](ASSET_TOOLS.md).
+Use `./build.sh --tools` on Linux or `.\build.ps1 --tools --build64` on Windows to build `sndcli`, `sffcli` and `validate` without building the engine. See the [asset tools guide](ASSET_TOOLS.md#build) for build prerequisites and output locations.
 
 ## Windows
 
@@ -27,32 +27,15 @@ Use the 32-bit build for fidelity comparisons with the original engine. The 64-b
 .\build.ps1 --check         # verify prerequisites without installing or building
 ```
 
-The script works from any working directory and requires Windows PowerShell 5.1 or PowerShell 7 on Windows. It does not invoke `build.bat` or require Bash or MSYS2. It uses the devkit's GNU Make and bundled `sh.exe` for inline recipes and, when FFmpeg must be compiled from source, its POSIX configure pipeline. Python is optional for merging the window icons. When execution policy blocks a local run, use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1` for that invocation.
+The script works from any working directory and requires Windows PowerShell 5.1 or PowerShell 7 on Windows. It does not require Bash or MSYS2. It uses the devkit's GNU Make and bundled `sh.exe` for inline recipes and, when FFmpeg must be compiled from source, its POSIX configure pipeline. Python is optional for merging the window icons. When execution policy blocks a local run, use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1` for that invocation.
 
 `--setup`, `--check`, and `--clean` do not build; combine them with `--build32` or `--build64` to limit the operation to one architecture. `--clean` removes only the selected release/debug build trees. `--force` refreshes managed kits and sysroots from pinned downloads. The script verifies SHA-256 before extraction and never overwrites existing game assets. Options also accept `/flag` or `-flag`.
 
-New kits install under `build/toolchains/` using 7-Zip if installed (including on GitHub Actions), or Windows `tar.exe` if it supports the archive's LZMA compression. Existing `C:\x86devkit` and `C:\w64devkit` installations are reused when no managed kit is present. `X86DEVKIT_DIR` and `W64DEVKIT_DIR` point to **existing** kits and are never modified. `WINKIT_CACHE` can point to another directory under `build/` (default `build/downloads/`). The sysroots and executable locations are the same as for `build.bat`.
+New kits install under `build/toolchains/` using 7-Zip if installed (including on GitHub Actions), or Windows `tar.exe` if it supports the archive's LZMA compression. Existing `C:\x86devkit` and `C:\w64devkit` installations are reused when no managed kit is present. `X86DEVKIT_DIR` and `W64DEVKIT_DIR` point to **existing** kits and are never modified. `WINKIT_CACHE` can point to another directory under `build/` (default `build/downloads/`). Dependency trees are installed under `build/sysroots/win32-sysroot` and `build/sysroots/win64-sysroot`.
 
 **WebM is enabled by default.** The build reuses FFmpeg archives in the matching build tree or uses `FFMPEG_WIN32_DIR` / `FFMPEG_WIN64_DIR` to find a MinGW static SDK with `include/` and `lib/`. Supply `libavformat.a`, `libavcodec.a`, `libswscale.a`, and `libavutil.a` built for the selected architecture with the project's minimal WebM configuration (no extra codec-library dependencies). Otherwise, PowerShell downloads and verifies the pinned FFmpeg 7.1.5 release, unpacks it into `third_party/ffmpeg-7.1.5` with Windows' `tar.exe`, and Make builds the static libraries. `FFMPEG_URL` and `FFMPEG_SHA256` can select a mirror and its verified digest. Use `--no-video` to skip FFmpeg. Models, custom sprite effects and ZSS are also enabled by default.
 
-### Legacy batch entry point
-
-```bat
-build.bat /build32
-build.bat /build64
-build.bat /check
-```
-
-Use `build.bat` with no arguments to build and install both architectures. It accepts `/flag` and `--flag` interchangeably and can build FFmpeg from source.
-
-| Flag | What it does |
-|---|---|
-| `/setup` | Prepare the devkits, dependencies and game data without compiling. |
-| `/check` | Verify what is installed; neither fetch nor build. |
-| `/force` | Reinstall kits and dependency trees even if they exist. A verified download cache can still be reused. Pair with `/setup` to stop before building. |
-| `/clean` | Remove root Windows build output and the batch script's staging directory, not the game tree, download cache or installed sysroots. |
-
-The script installs the MinGW kits under `C:\x86devkit` and `C:\w64devkit` by default (`X86DEVKIT_DIR` and `W64DEVKIT_DIR` override them). It verifies the pinned kit and dependency downloads, unpacks `build/sysroots/win32-sysroot` and `build/sysroots/win64-sysroot`, builds with the selected kit, and copies the stripped executable into `install/`. No MSYS2 is required. SDL2, SDL2_mixer, SDL2_ttf and their dependencies link statically; the executables still use Windows system DLLs.
+From Command Prompt, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 --build32`. The script copies the stripped executable into `install/`. SDL2, SDL2_mixer, SDL2_ttf and their dependencies link statically; the executables still use Windows system DLLs.
 
 | Target | Build output | Installed executable |
 |---|---|---|
@@ -64,15 +47,16 @@ The script installs the MinGW kits under `C:\x86devkit` and `C:\w64devkit` by de
 After setup, put the matching kit first on `PATH`. The compiler triple (`gcc -dumpmachine`) selects the target: `i686-w64-mingw32` for Win32 and `x86_64-w64-mingw32` for Win64. The 64-bit kit's `-m32` is not a substitute for the 32-bit kit and its dependencies.
 
 ```bat
-set "PATH=C:\x86devkit\bin;%PATH%"
-make SHELL=C:/x86devkit/bin/sh.exe check-toolchain
-make SHELL=C:/x86devkit/bin/sh.exe -j8 DEBUG=1
-make SHELL=C:/x86devkit/bin/sh.exe DEBUG=1 install
+set "KIT=%CD%\build\toolchains\x86devkit"
+set "PATH=%KIT%\bin;%PATH%"
+make SHELL="%KIT:\=/%/bin/sh.exe" check-toolchain
+make SHELL="%KIT:\=/%/bin/sh.exe" -j8 DEBUG=1
+make SHELL="%KIT:\=/%/bin/sh.exe" DEBUG=1 install
 ```
 
-Use the w64devkit `PATH` and `SHELL` for Win64. Omit `DEBUG=1` for release; debug builds use a separate `-debug` directory and executable name. The root Windows `build.bat` targets release; use Make for Windows debug builds. The Makefile finds the default dependency trees automatically; set `WINSYSROOT=<dir>` to use another one. If pkg-config can't find packages, check the compiler triple, the sysroot for that architecture and the `.pc` files. Use `C:/...` paths for native pkg-config, not `/c/...`. `make V=1` shows the full commands.
+Set `KIT` to the actual kit location if setup reused an existing kit, or use `w64devkit` for Win64. Omit `DEBUG=1` for a release build; debug builds use a separate `-debug` directory and executable name. The Makefile finds the default dependency trees automatically; set `WINSYSROOT=<dir>` to use another one. If pkg-config can't find packages, check the compiler triple, the sysroot for that architecture and the `.pc` files. Use `C:/...` paths for native pkg-config, not `/c/...`. `make V=1` shows the full commands.
 
-`make validate sffcli` builds the standalone path checker and SFF tool into the same `BUILD` directory; neither needs the engine or SDL. `make sndcli` builds the optional SND converter, which needs libsndfile's development files or `SNDCLI_CFLAGS` / `SNDCLI_LIBS` pointing at a libsndfile install (Windows: unpack the release ZIP and keep `sndfile.dll` beside the executable). See the [asset tools guide](ASSET_TOOLS.md#build) for the overrides and command-line options.
+`make validate sffcli` builds the standalone path checker and SFF tool into the same `BUILD` directory; neither needs the engine or SDL. `make sndcli` uses the devkit's CMake and Ninja to statically link libsndfile and the Ogg Vorbis libraries from `third_party/`. No separate SDK or DLL is needed.
 
 ## Native Linux
 
@@ -85,7 +69,7 @@ sudo apt-get install build-essential pkg-config libsdl2-dev libsdl2-mixer-dev \
 
 For GLES builds, install GLES development headers (`libgles-dev` on current Debian/Ubuntu) instead of desktop GL/GLU when the target does not use them. Linux links the distribution's SDL2 and other system libraries dynamically. WebM backgrounds are enabled by default; see [WebM video backgrounds](#webm-video-backgrounds) for the source dependency and opt-out.
 
-The standalone asset tools need no SDL or engine objects, and the engine build does not need them: `make sndcli` additionally needs `libsndfile1-dev` (1.1 or newer with Ogg Vorbis support), while `make sndcli sffcli validate` covers all three. Leave `libsndfile1-dev` out if you only want the engine. See the [asset tools guide](ASSET_TOOLS.md).
+The standalone asset tools need no SDL or engine objects, and the engine build does not need them. `./build.sh --tools` builds all three; install CMake 3.15+ and Ninja for the bundled static `sndcli` dependencies (Debian/Ubuntu: `apt-get install cmake ninja-build`). See the [asset tools guide](ASSET_TOOLS.md).
 
 ```sh
 ./build.sh --check          # check tools and packages only
@@ -105,12 +89,13 @@ From Windows, first check the target's architecture and glibc. Choose a toolchai
 
 ```bat
 ssh ark@192.168.7.2 "uname -m; ldd --version | head -1"
-build.bat /setup
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 --setup --build64
+set "MUGEN_WIN_KIT=%CD%\build\toolchains\w64devkit"
 port\arm64\build.bat --setup
 port\arm64\build.bat --jobs 8
 ```
 
-The root setup supplies the host devkit's Make and shell; the port uses its own cross-compiler and verifies `build/sysroots/arm64-sysroot`. Use `--check-tools` to check setup. The output is `build/linux-arm64-aarch64-none-linux-gnu-sdl2/mugen-linux-arm64`; `--debug` uses a separate debug directory and binary. GLES and 3D models are on by default. `--no-model3d` disables models; `--no-video` skips the default WebM support.
+The root setup supplies the host devkit's Make and shell. If it reused an existing kit, set `MUGEN_WIN_KIT` to that directory instead. `MUGEN_WIN_KIT` also works for the PS Vita port. The ARM64 port uses its own cross-compiler and verifies `build/sysroots/arm64-sysroot`. Use `--check-tools` to check setup. The output is `build/linux-arm64-aarch64-none-linux-gnu-sdl2/mugen-linux-arm64`; `--debug` uses a separate debug directory and binary. GLES and 3D models are on by default. `--no-model3d` disables models; `--no-video` skips the default WebM support.
 
 The ARM64 sysroot is a published dependency tree, not the compiler's glibc sysroot. It supplies shared SDL libraries, headers, relocatable pkg-config metadata and link-only dependency libraries under `usr/lib/rpath/`. The target still needs the matching runtime libraries. Do not merge an arbitrary distribution root into the cross-toolchain or assume a successful link proves glibc compatibility. See the [ARM64 port README](../port/arm64/README.md#the-dependency-tree) for sysroot overrides and inspection.
 
@@ -171,7 +156,7 @@ looping repeats the whole track.
 
 ## Optional features
 
-The Windows (`build.ps1` and `build.bat`) and Linux (`build.sh`) scripts compile models, custom sprite sets, WebM backgrounds and ZSS scripting in by default; `--no-model3d`, `--no-shaderset`, `--no-video` and `--no-zss` turn any of them off. `--model3d` is still accepted as an explicit enable (it matches the default, so existing commands keep working). `--lite` turns all three off at once, the same as `--no-model3d --no-shaderset --no-video`, for a smaller, faster build. These switches can be combined, e.g. `./build.sh --no-model3d --no-shaderset --no-video`, `./build.sh --lite` or `build.bat /build32 --no-model3d --no-shaderset --no-video`. The ARM64 and PS Vita scripts also default models on and accept `--model3d` / `--no-model3d`, `--no-shaderset` and `--no-video`; the Android script keeps models opt-in (`--model3d`). All three accept `--zss` / `--no-zss`.
+The Windows (`build.ps1`) and Linux (`build.sh`) scripts compile models, custom sprite sets, WebM backgrounds and ZSS scripting in by default; `--no-model3d`, `--no-shaderset`, `--no-video` and `--no-zss` turn any of them off. `--model3d` is still accepted as an explicit enable (it matches the default, so existing commands keep working). `--lite` turns all three off at once, the same as `--no-model3d --no-shaderset --no-video`, for a smaller, faster build. These switches can be combined, e.g. `./build.sh --no-model3d --no-shaderset --no-video`, `./build.sh --lite` or `.\build.ps1 --build32 --no-model3d --no-shaderset --no-video`. The ARM64 and PS Vita scripts also default models on and accept `--model3d` / `--no-model3d`, `--no-shaderset` and `--no-video`; the Android script keeps models opt-in (`--model3d`). All three accept `--zss` / `--no-zss`.
 
 For direct Make builds use `MUGEN_MODEL3D=0` and `MUGEN_SHADERSET=0`; for CMake use `-DMUGEN_MODEL3D=OFF` and `-DMUGEN_SHADERSET=OFF`. Direct Android Gradle builds use `-PmugenModel3d=OFF` and `-PmugenShaderSet=OFF`.
 
@@ -189,9 +174,9 @@ The FFmpeg 7.1.5 source is **downloaded**, not a git submodule: `tools/fetch_ffm
 sh tools/fetch_ffmpeg.sh
 ```
 
-FFmpeg needs a host POSIX shell and GNU Make, including with Ninja-based Android and Vita builds. On Windows put a supported devkit's `bin` directory on `PATH`; for Android, the root `build.bat /setup` can install the kit. The engine does not require a system FFmpeg install or FFmpeg runtime DLLs. Distributions of the statically linked binaries must follow [FFmpeg's LGPL requirements](https://ffmpeg.org/legal.html).
+FFmpeg needs a host POSIX shell and GNU Make, including with Ninja-based Android and Vita builds. On Windows, run `.\build.ps1 --setup --build64` to prepare the host devkit. Put the selected kit's `bin` directory on `PATH`, or for the Android batch script set `W64DEVKIT_DIR` to the kit root (normally `build\toolchains\w64devkit` for a fresh setup). The engine does not require a system FFmpeg install or FFmpeg runtime DLLs. Distributions of the statically linked binaries must follow [FFmpeg's LGPL requirements](https://ffmpeg.org/legal.html).
 
-Use `make MUGEN_VIDEO_BG=0` (or set `MUGEN_VIDEO_BG=0` in the environment for `build.ps1`/`build.bat`/`build.sh`), `--no-video` for the build scripts, `-DMUGEN_VIDEO_BG=OFF` for direct CMake builds, or `-PmugenVideoBg=OFF` for direct Android Gradle builds.
+Use `make MUGEN_VIDEO_BG=0` (or set `MUGEN_VIDEO_BG=0` in the environment for `build.ps1`/`build.sh`), `--no-video` for the build scripts, `-DMUGEN_VIDEO_BG=OFF` for direct CMake builds, or `-PmugenVideoBg=OFF` for direct Android Gradle builds.
 
 For a stage, add a layer like this and put `backdrop.webm` beside the DEF:
 

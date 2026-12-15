@@ -8,7 +8,28 @@
 
 ## Build
 
-From the repository root, use the compiler and shell for your [build platform](BUILDING.md):
+Build all three tools without building the engine, fetching game data or
+building FFmpeg:
+
+```sh
+./build.sh --tools
+```
+
+```powershell
+.\build.ps1 --tools             # both Win32 and Win64
+.\build.ps1 --tools --build64   # Win64 only
+```
+
+The scripts put the tools in the selected target's normal build directory
+(or its `-debug` variant with `--debug`); they do not copy them to `install/`.
+`sndcli` requires CMake 3.15+ and Ninja (bundled in the Windows devkits;
+install `cmake` and `ninja-build` on Debian/Ubuntu). It statically links the
+vendored libsndfile, libogg and libvorbis. No audio SDK, system libsndfile
+package or `sndfile.dll` is required. This build enables Ogg Vorbis, not the
+optional MPEG, FLAC or Opus codecs.
+
+To build individual tools instead, use the compiler and shell for your
+[build platform](BUILDING.md):
 
 ```sh
 make BUILD=build/asset-tools sffcli validate
@@ -19,31 +40,16 @@ target build directory. Neither tool links the engine or SDL. `sffcli` builds
 with the repository's bundled LZ4 source. The examples use shell syntax and
 Linux executable names; append `.exe` on Windows.
 
-`make sndcli` builds the optional sound converter. It requires libsndfile
-1.1 or newer with Ogg Vorbis support, which is not bundled or needed for the
-engine build. On Linux, install the **development** package (`libsndfile1-dev`
-on Debian/Ubuntu; check the package version), then run:
+To build only the sound converter, with CMake and Ninja on `PATH`:
 
 ```sh
 make BUILD=build/asset-tools sndcli
 ```
 
-On Windows, use the matching MinGW kit and a [libsndfile Windows ZIP](https://github.com/libsndfile/libsndfile/releases).
-For example, with w64devkit on `PATH` and the Win64 libsndfile 1.2.2 ZIP
-unpacked under `build/asset-tools/`, run from a shell such as Git Bash:
-
-```sh
-sndfile=build/asset-tools/libsndfile-1.2.2-win64
-make SHELL=C:/w64devkit/bin/sh.exe BUILD=build/asset-tools sndcli \
-    SNDCLI_CFLAGS="-I$sndfile/include" SNDCLI_LIBS="$sndfile/lib/sndfile.lib"
-cp "$sndfile/bin/sndfile.dll" build/asset-tools/
-```
-
-For 32-bit Windows, use x86devkit (including its `sh.exe`) and the Win32
-libsndfile ZIP instead. Keep `sndfile.dll` beside the executable or on `PATH`.
-If the toolchain already finds libsndfile's headers and library, omit the
-overrides: `SNDCLI_CFLAGS` defaults to empty and `SNDCLI_LIBS` defaults to
-`-lsndfile`.
+The CMake build tree is under `BUILD/sndcli-build/`. If distributing a
+statically linked `sndcli` binary, comply with libsndfile's LGPL terms,
+including the applicable source and relinking requirements. See the
+[vendored dependency notices](../third_party/README.md).
 
 ## `sndcli` — compress sound banks
 
@@ -71,9 +77,10 @@ cp install/chars/kfm/kfm.snd build/asset-tools/sounds/
 # (cd build/asset-tools && ./sndcli /path/to/copied-pack/chars -r -t 0.30)
 ```
 
-The converter checks the SND record chain and writes `z.kfm.snd` beside
-`kfm.snd` without modifying the source. It skips input names beginning with
-`z.` and refuses to overwrite an existing destination. Group and sound numbers
+The converter checks the SND record chain and writes `opt.kfm.snd` beside
+`kfm.snd` without modifying the source. It skips inputs beginning with `opt.`
+or the legacy `z.` prefix and refuses to overwrite an existing destination.
+Existing `z.*.snd` banks are not renamed. Group and sound numbers
 stay the same. Entries that cannot be encoded or do not meet the threshold keep
 their original bytes, so a result may contain both WAV and Ogg, or no Ogg at
 all. Vorbis is **lossy**; compare sound quality as well as size. The encoder
@@ -81,7 +88,7 @@ uses `tmp_convert.ogg` in the shell's current directory. Run it from a writable
 scratch directory, and don't run two copies from the same directory at once.
 
 To use the new bank, update the relevant DEF reference (for a character,
-`[Files] sound = z.kfm.snd`). The `z.` prefix does not select the bank
+`[Files] sound = opt.kfm.snd`). Neither `opt.` nor `z.` selects the bank
 implicitly. Keep the WAV-based original for players using the original
 M.U.G.E.N; the converted bank is intended for mugen-unleashed builds with
 Vorbis playback. Test the sounds in game before shipping. Check the console
@@ -93,8 +100,8 @@ individual bank fails.
 ```text
 sffcli INPUT
 sffcli --export INPUT
-sffcli --optimize [--format lz4|lz5|rle8] INPUT
-sffcli --atlas INPUT
+sffcli --optimize [--format lz4|lz5|rle8] [--allow-larger] INPUT
+sffcli --atlas [--allow-larger] INPUT
 ```
 
 | Command | Result |
@@ -114,9 +121,19 @@ require mugen-unleashed support; do not ship them as drop-in replacements for
 the original engine. `rle8` and `lz5` are for indexed sprites; `lz5` also
 requires every index in the sprite to be in `0..31`. If the selected codec
 can't beat the decoded raw size for a sprite, the tool writes raw data.
-**The resulting archive can still be larger than the input**, especially if
-the input uses a different codec. Compare the reported file sizes before
-switching assets. External ACT palettes still need their DEF references.
+Both `--optimize` and `--atlas` warn and skip the result if the converted
+archive is larger than the source. Equal-size results are kept. Use
+`--allow-larger` if you want the converted archive anyway. Skips are not
+errors; directory mode counts them separately. External ACT palettes still
+need their DEF references.
+
+For legacy indexed RLE8, RLE5 and LZ5, the tool also accepts a decoded-length
+prefix expressed in bits. It checks the actual decode against the sprite
+dimensions and writes a normal byte-length prefix for compressed output. If an
+SFF v1 archive has a negative sprite group or number, `--optimize` warns
+and skips it rather than renumbering it: use `--atlas` to preserve the
+signed ID. The tool also warns when a conversion changes ID signedness
+without changing the numeric values (SFF v1 to v2 or v2 to v3).
 
 ```sh
 mkdir -p build/asset-tools/sprites
@@ -169,9 +186,17 @@ cd install
 
 The checker follows the configured motif, its system and fight assets, and the
 roster named by the motif's `[Files] select` entry. It checks roster character
-and stage DEF references and known file keys in listed character DEFs,
-including external palettes. It does not check every installed character, parse
-scripts, or follow asset paths inside stage DEFs.
+and stage DEF references, known file keys in listed character DEFs (including
+external palettes), and `[BGDef] spr` in referenced stages. It does not check
+every installed character, parse scripts, or decode asset banks.
+
+For recognized sound and sprite references, `validate` also reports nearby
+`opt.<name>.snd`, legacy `z.<name>.snd`, or `opt.<name>.sff` as
+**`[CONVERTED SIBLING]`** entries. The report counts references with converted
+siblings, not unique files, even if both sound variants exist. These findings
+are informational even with `--fix`: the tool does not switch references to
+converted banks or use them to satisfy a missing original. If the DEF names a
+converted bank explicitly, `validate` checks that path normally.
 
 - **`[CASE]`**: a match exists on disk with different capitalization. A
   case-insensitive Windows scan can miss this; check on the case-sensitive
