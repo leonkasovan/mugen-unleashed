@@ -176,6 +176,16 @@ static void test_pad_slot_mapping(void)
     Pads_HandleEvent(&ev);
     check(g_padButtonState[code0] == 1, "an unknown instance id did not disturb the state");
 
+    /* Axis 15's positive direction would write into the next pad's slot.
+     * Call the engine directly: SDL2 event watchers run inside SDL_PushEvent. */
+    check(!Pads_SlotUsesController(0), "pad 0 exercises the raw joystick path");
+    memset(&ev, 0, sizeof(ev));
+    ev.type = SDL_JOYAXISMOTION;
+    ev.jaxis.which = SDL_JoystickInstanceID(g_pads[0].joystick);
+    ev.jaxis.axis = PAD_BUTTONS / 2 - 1;
+    ev.jaxis.value = 32767;
+    Pads_HandleEvent(&ev);
+    check(g_padButtonState[PAD_BUTTONS] == 0, "out-of-slot axis did not affect pad 1");
 }
 
 /* -------------------------------------------------------------- keyboard */

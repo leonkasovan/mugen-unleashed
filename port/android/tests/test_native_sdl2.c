@@ -105,12 +105,8 @@ static void Joysticks(void)
     assert(SDL_PushEvent(&event) == 1);
     Events_Poll();
     assert(g_padButtonState[code] == 1);
-    event.type = SDL_JOYAXISMOTION;
-    event.jaxis.which = id;
-    event.jaxis.axis = 255; /* malformed/high-control-count devices stay in bounds */
-    event.jaxis.value = 32767;
-    assert(SDL_PushEvent(&event) == 1);
-    Events_Poll();
+    /* Raw axis bounds are tested via Pads_HandleEvent in test_sdl2input.c.
+     * SDL2's controller event watcher sees pushed events before Events_Poll. */
     assert(SDL_JoystickDetachVirtual(device) == 0);
     Events_Poll();
     assert(g_pads[0].joystick == NULL && g_padButtonState[code] == 0);
