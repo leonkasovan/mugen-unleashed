@@ -66,7 +66,19 @@ jobs:
         run: |
           cmake -S port/android/tests -B build/android-host
           cmake --build build/android-host -j2
-          ctest --test-dir build/android-host --output-on-failure
+          ctest --test-dir build/android-host --output-on-failure || {
+            rc=$?
+            # ponytail: rerun this one test under GDB; keep the original failure status.
+            (
+              cd build/android-host || exit
+              set -- ./test_native_sdl2
+              font=$(sed -n 's/^NATIVE_SDL2_TEST_FONT:FILEPATH=//p' CMakeCache.txt)
+              if [ -f "$font" ]; then set -- "$@" "$font"; fi
+              timeout 60s gdb -nx -batch -ex 'set disable-randomization off' \
+                -ex run -ex 'thread apply all bt' --args "$@"
+            ) || true
+            exit "$rc"
+          }
       # The Makefile's own STRIPPED rule -- the same strip `make install` copies
       # into install/ -- rather than a `strip` of our own, so the released binary
       # is the one the project's own install path produces. `zip` (not tar) so

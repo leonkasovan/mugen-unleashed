@@ -7,6 +7,7 @@
 #include <SDL_ttf.h>
 #include <assert.h>
 #include <limits.h>
+#include <stdio.h>
 
 extern int AndroidTest_Uploads;
 extern int AndroidTest_Presents;
@@ -359,6 +360,8 @@ static void MakeWave(void)
 int main(int argc, char **argv)
 {
     int i;
+    /* Keep completed checks visible in CTest's captured output on a crash. */
+    setvbuf(stdout, NULL, _IOLBF, 0);
     SDL_SetMainReady();
     assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) == 0);
     g_game = &game;
