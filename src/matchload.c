@@ -23,6 +23,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "external_ai.h"
 #include "sprite_shader.h"
 
 /* Timer_GetTicks as the original inlines it (Timer_Count included). */
@@ -1509,6 +1510,9 @@ void Round_Reset(void)
     int i, t;
 
     Log_Printf("Resetting round\n");
+#ifdef MUGEN_EXTERNAL_AI
+    ExternalAI_OnRoundReset();
+#endif
     if (g_sndActive == 1) {
         Mix_HaltChannel(-1);
     }
@@ -1559,7 +1563,10 @@ void Round_Reset(void)
         life = p->life;
         Player_Reset(p);
         Ml_ChangeState(p, 5900);
-        Input_Resync(&p->input, p->input_keys);
+#ifdef MUGEN_EXTERNAL_AI
+        if (!ExternalAI_OwnsInput(p))
+#endif
+            Input_Resync(&p->input, p->input_keys);
         g = g_game;
         p->ai = ai;
         p->powerbar_power = power;

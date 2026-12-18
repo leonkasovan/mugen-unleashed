@@ -41,6 +41,7 @@ jobs:
           sh tools/test_sdl2helpers.sh
           sh tools/test_sdl2input.sh
           sh tools/test_sdl2audio.sh
+          sh tools/test_external_ai.sh
           sh tools/test_perf.sh
           sh tools/test_batchprof.sh
           sh tools/test_textwrap.sh
@@ -145,7 +146,7 @@ jobs:
           if errorlevel 1 exit /b 1
           build\memprof-windows-test.exe
           if errorlevel 1 exit /b 1
-      - name: Run profiler regressions
+      - name: Run host regressions
         shell: cmd
         run: |
           set "PATH=%W64DEVKIT_DIR%\bin;%PATH%"
@@ -162,6 +163,9 @@ jobs:
           sh tools/test_ini_groups.sh
           sh tools/test_selectupdate.sh
           sh tools/test_decompbuffer.sh
+          if errorlevel 1 exit /b 1
+          sh tools/test_external_ai.sh
+          if errorlevel 1 exit /b 1
       - name: Check supported source/dependency contract
         shell: cmd
         run: |

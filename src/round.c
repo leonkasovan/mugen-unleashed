@@ -9,6 +9,7 @@
  * stay in double and are rounded to float where the original stores a float.
  */
 #include "mugen.h"
+#include "external_ai.h"
 #include "sprite_shader.h"
 #include "rollback.h"
 #include "zss_assert.h"
@@ -728,6 +729,9 @@ int Round_Tick(ScreenLoop *screen)
     int px[65];
     int i;
 
+#ifdef MUGEN_EXTERNAL_AI
+    ExternalAI_BeginRoundTick();
+#endif
     if (screen->kind == 4 && g->match_has_result != 0 && screen->fade_out == 0) {
         screen->fade_out = 1;
         screen->fade_ticks = 0;
@@ -820,6 +824,11 @@ int Round_Tick(ScreenLoop *screen)
             if (p == NULL || !p->active || p->ai != 0) {
                 continue;
             }
+#ifdef MUGEN_EXTERNAL_AI
+            if (ExternalAI_OwnsInput(p)) {
+                continue;
+            }
+#endif
             k = Keys_FindCode(code, p->input_keys);
             if (k == 0) {
                 continue;
@@ -886,6 +895,9 @@ int Round_Tick(ScreenLoop *screen)
             return 1;
         }
     }
+#ifdef MUGEN_EXTERNAL_AI
+    ExternalAI_ApplyInput();
+#endif
     run = g->player_tick;
     for (i = g->players_first; i <= g->players_last; i++) {
         Player *p = g->players[i];
@@ -927,6 +939,9 @@ int Round_Tick(ScreenLoop *screen)
             Player_FaceTowards(p, e);
         }
     }
+#ifdef MUGEN_EXTERNAL_AI
+    ExternalAI_PublishObservation();
+#endif
     for (i = g->players_first; i <= g->players_last; i++) {
         Player *p = g->players[i];
         if (p != NULL && p->active) {

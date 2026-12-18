@@ -47,6 +47,9 @@
  *   [P<n> Joystick]  Options_Save writes them; on the SDL2 targets the runtime
  *                    pad policy (Config_ApplyJoystickSlot) owns them anyway.
  *   [P<n> Gamepad]   Config_WriteMissingGamepadGroups writes them.
+ *   [ExternalAI]     Port addition: the opt-in for the external controller is
+ *                    the player's choice; a platform overlay must not turn it
+ *                    on (it is left untouched, from the game's file only).
  *
  * [Config] FirstRun is deliberately NOT skipped: forcing it to 0 is what keeps
  * the engine from rewriting data/mugen.cfg on a read-only tree.
@@ -56,6 +59,7 @@ static const char *const merge_skip_groups[] = {
     "P1 Keys", "P2 Keys",
     "P1 Joystick", "P2 Joystick",
     "P1 Gamepad", "P2 Gamepad",
+    "ExternalAI",
 };
 
 /* Individual keys the engine writes back in groups it otherwise does not own. */

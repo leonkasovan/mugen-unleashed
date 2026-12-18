@@ -873,6 +873,23 @@ ifeq ($(MUGEN_ROLLBACK),1)
 endif
 CONFIG_ID += rollback=$(MUGEN_ROLLBACK)
 
+# Opt-in external AI controller (port addition): loopback UDP input source for
+# one human-configured slot in offline 1v1 Quick VS. Win32/Win64/Linux x64 only.
+MUGEN_EXTERNAL_AI ?= 0
+ifneq ($(filter-out 0 1,$(MUGEN_EXTERNAL_AI)),)
+  $(error MUGEN_EXTERNAL_AI must be 0 or 1)
+endif
+ifeq ($(MUGEN_EXTERNAL_AI),1)
+  ifeq ($(filter win32 win64 linux-x64,$(MUGEN_TARGET)),)
+    $(error MUGEN_EXTERNAL_AI=1 requires win32, win64 or linux-x64; target is $(MUGEN_TARGET))
+  endif
+  ENGINE_DEFS += -DMUGEN_EXTERNAL_AI
+  ifeq ($(MUGEN_FAMILY),win32)
+    SYS_LIBS += -lws2_32
+  endif
+endif
+CONFIG_ID += external_ai=$(MUGEN_EXTERNAL_AI)
+
 # FORCE_INCLUDE stays out of COMMONFLAGS: it supplies Windows type names
 # (BOOL, WORD, ...) that clash with the same names in the X11 headers a
 # third-party GL library can pull in. Only the engine needs it.

@@ -34,7 +34,7 @@ $CC $FLAGS -c src/globals.c -o "$OUT/globals.o"
 # shellcheck disable=SC2086
 $CC $FLAGS $SAN \
     $PLATFORM_SRCS tools/test_gamepad_config.c src/config.c src/configmerge.c src/title.c src/ini.c src/stream.c \
-    src/file.c src/util.c src/compat_linux.c src/pads.c src/sdl2keys.c src/gameloop.c "$OUT/globals.o" \
+    src/file.c src/util.c src/compat_linux.c src/pads.c src/sdl2keys.c src/gameloop.c src/external_ai.c "$OUT/globals.o" \
     third_party/minizip-0.15/unzip.c -Wl,--gc-sections \
     ${LDFLAGS:-} $SDL_LIBS -lm -o "$OUT/test_gamepad_config"
 

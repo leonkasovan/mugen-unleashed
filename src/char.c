@@ -12,6 +12,7 @@
  * CharData.consts, which every player copies.
  */
 #include "mugen.h"
+#include "external_ai.h"
 #include "sprite_shader.h"
 #include "rollback.h"
 #include "zss_assert.h"
@@ -193,10 +194,16 @@ void Player_UpdateInput(Player *p)
     }
     if (p->no_keyctrl == 0 && g->input_blocked == 0) {
         if (p->input_cleared != 0) {
-#ifdef MUGEN_ROLLBACK
-            if (!Rollback_ApplyInput(p))
+#ifdef MUGEN_EXTERNAL_AI
+            if (!ExternalAI_OwnsInput(p)) {
 #endif
-                Input_Resync(&p->input, p->input_keys);
+#ifdef MUGEN_ROLLBACK
+                if (!Rollback_ApplyInput(p))
+#endif
+                    Input_Resync(&p->input, p->input_keys);
+#ifdef MUGEN_EXTERNAL_AI
+            }
+#endif
             p->input_cleared = 0;
         }
     } else {

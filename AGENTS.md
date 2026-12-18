@@ -50,7 +50,7 @@ in the code.
 ## Layout
 
 ```
-src/            123 .c + 92 .h — the engine: the reconstructed original modules
+src/            124 .c + 93 .h — the engine: the reconstructed original modules
                 plus the port, renderer, scripting and asset additions
   mugen.h       common header; type headers describe the original's structs
   symbols.h     every prototype and global, with the original's addresses
@@ -58,6 +58,7 @@ src/            123 .c + 92 .h — the engine: the reconstructed original module
   platform_main_win32.c  SDL2 Windows command-line/log entry
   sdl2video.c   explicit engine display operations over SDL2
   sdl2surface.c shared SDL2 scaler, proven against SDL_gfx by test_zoomdiff
+  external_ai.c optional external AI controller (see "External AI")
   mugen.rc      error dialog (200), version info, icon 101 from res/icons
 third_party/    Lua 5.1.4, libpng 1.2.38, glad 2.1 and glad-es-3.0, minizip
                 0.15, lz4 1.10.0 (sprite format 13, a mugen-unleashed addition),
@@ -87,8 +88,8 @@ port/           android/, psvita/ and arm64/ — the platform ports, each with a
                 scripts were removed; the plan documents below still name them
                 as a record of what was done, not as instructions)
 docs/           BUILDING.md, 3D_STAGES.md, ASSET_TOOLS.md, CNS_SCRIPTING.md,
-                LUA_SCRIPTING.md, ROLLBACK.md, SFFv3.md, SHADERSET.md,
-                ZSS_SCRIPTING.md
+                EXTERNAL_AI.md, LUA_SCRIPTING.md, ROLLBACK.md, SFFv3.md,
+                SHADERSET.md, ZSS_SCRIPTING.md
 install/        a real M.U.G.E.N 1.1b1 installation (untracked, for testing;
                 tools/fetch_game_data.sh fetches it when absent)
 build/          all build output (git-ignored) — layout below
@@ -820,6 +821,16 @@ count must leave the selected group and its cursor where they were — the
 `[StageInfo]` `autoturn` read depended on it and failed silently),
 `test_pathjoin.sh` (the capacity-aware join: exact result, truncation and the
 once-per-process warning that reports it).
+
+The external AI controller has two offline host gates:
+`tools/test_external_ai.sh` (asset-free codec, config, lifecycle, a real
+loopback UDP peer, companion unit tests) and `tools/test_external_ai_runtime.sh`
+(a `--wrap=Round_Tick` Win32/Win64/Linux-x64 engine: virtual-vs-physical input
+trace parity, both slots driven by `tools/external_ai.py`, focus loss, and a
+missing companion). `MUGEN_TEST_TARGET=win64` runs them for the 64-bit kit. The
+build switch is `make MUGEN_EXTERNAL_AI=1`, default `0`; usage, protocol and
+what was qualified are in `docs/EXTERNAL_AI.md`. CI runs the asset-free gate
+on Win32, Win64 and Linux x64; the runtime gate needs the game tree.
 
 Asset paths go through `Path_JoinChecked` (`src/util.h`, header-only so the
 subset harnesses link it). It keeps the original's behaviour — a name that does

@@ -23,6 +23,7 @@ unchanged.
 | Sound | SDL2_mixer as the only BGM decoder (no plugin DLLs) and an optional bounded lazy sound cache (`Snd.LazyDecode`) |
 | Video | WebM background and storyboard playback, built from a pinned FFmpeg source fetched on demand |
 | Netplay | Experimental 1v1 GGPO [rollback](docs/ROLLBACK.md) (`make MUGEN_ROLLBACK=1`) |
+| External AI | Optional [local bot controller](docs/EXTERNAL_AI.md) for offline 1v1 Quick VS on Win32, Win64 and Linux x64 (`make MUGEN_EXTERNAL_AI=1`) |
 | Input | Pads bound through SDL game-controller semantics on every SDL2 target, with mapping fix-ups for pads SDL's database names incompletely; an on-screen virtual controller on Android |
 | Config | `mugen.cfg` and a per-target overlay embedded in the binary, written only when the tree lacks them and merged per key at start-up |
 | Diagnostics | Heap and Lua allocation profilers, a CPU sampling profiler, a per-frame trace, GLES driver capability reporting and a sprite-batch planner |

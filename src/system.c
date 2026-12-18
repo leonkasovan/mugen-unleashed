@@ -29,6 +29,7 @@
 
 #include "mugen.h"
 #include "configembed.h"
+#include "external_ai.h"
 #include "sprite_shader.h"
 
 #define WINDOW_ICON_ID 101     /* icon resource in mugen.exe */
@@ -1872,6 +1873,9 @@ void System_OnFocusLost(int gained)
     GameVars *g = g_game;
 
     g->window_active = 0;
+#ifdef MUGEN_EXTERNAL_AI
+    ExternalAI_NotifyFocusLost();
+#endif
     if (g->sfx_background_mode == SFX_BG_MUTE) {
         int was_muted = g_sndMuted;
 

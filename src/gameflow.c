@@ -11,6 +11,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "external_ai.h"
 #include "rollback.h"
 
 /* ------------------------------------------------------------------ player references */
@@ -418,6 +419,9 @@ int Match_Init(ScreenLoop *screen, void *state)
 {
     ((MatchState *)state)->unused_00 = 0;
     Log_Printf("Match loop init\n");
+#ifdef MUGEN_EXTERNAL_AI
+    ExternalAI_OnMatchInit();
+#endif
     return 1;
 }
 
@@ -436,6 +440,9 @@ static double Gf_UintToDouble(int v)
 int Match_End(ScreenLoop *screen, void *state)
 {
     Log_Printf("End of match loop\n");
+#ifdef MUGEN_EXTERNAL_AI
+    ExternalAI_OnMatchEnd();
+#endif
     if (g_game->no_frame_stats == 0) {
         int ticks = screen->end_ticks - screen->start_ticks;
         int frames = screen->end_frame - (int)screen->start_frame;

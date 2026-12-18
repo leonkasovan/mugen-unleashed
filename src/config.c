@@ -7,6 +7,7 @@
 #include "mugen.h"
 #include "configmerge.h"
 #include "configembed.h"
+#include "external_ai.h"
 #include "gles_render.h"
 #include "render_policy.h"
 #include "soundcache.h"
@@ -238,7 +239,7 @@ static Ini *Config_OpenConfig(void)
     }
     Log_Printf("config: merged %s over %s (%d keys)\n", CONFIG_PORT_PATH, CONFIG_PATH, keys);
     if (skipped > 0) {
-        Log_Printf("config: %s: %d group(s) ignored; the engine writes those back\n",
+        Log_Printf("config: %s: %d group(s) ignored; the engine owns those groups\n",
                    CONFIG_PORT_PATH, skipped);
     }
     return merged;
@@ -448,6 +449,19 @@ int Config_Load(void)
          * mugen.cfg, which the Vita build can patch.
          */
         Ini_GetInt(ini, "showfps", &g_game->show_fps);
+    }
+
+    /* [ExternalAI] (port addition): optional group; absent or Player = 0 is off.
+     * Read once at startup only; the options screen never writes it. */
+    {
+        const char *player_value = NULL;
+        const char *endpoint_value = NULL;
+
+        if (Ini_SelectGroup(ini, "ExternalAI") != -1) {
+            player_value = Ini_GetValue(ini, "Player");
+            endpoint_value = Ini_GetValue(ini, "Endpoint");
+        }
+        ExternalAI_Configure(player_value, endpoint_value);
     }
 
     /* [Video] */

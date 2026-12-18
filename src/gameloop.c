@@ -14,6 +14,7 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#include "external_ai.h"
 #include "sprite_shader.h"
 #include "rollback.h"
 #include "memprof.h"
@@ -90,6 +91,9 @@ int Game_LoopInit(ScreenLoop *screen)
 /* 0x0040C8E0: after a fight: palettes, assets, sounds and the explods are cleared. Returns 1. */
 int Game_LoopDeinit(ScreenLoop *screen)
 {
+#ifdef MUGEN_EXTERNAL_AI
+    ExternalAI_OnMatchEnd();
+#endif
     PalGroups_ResetAll();
     Match_FreeAssets();
     if (g_sndActive == 1) {
