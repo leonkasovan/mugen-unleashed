@@ -43,7 +43,7 @@
  * desktop distribution's /usr/include/GL/glu.h happened to be on the host
  * include path -- cross-compiling made that visible.
  */
-#elif !defined(MUGEN_VITA_GL)
+#elif !defined(MUGEN_VITA_GL) && !defined(MUGEN_PS5)
 #include <GL/glu.h>
 #else
 /*

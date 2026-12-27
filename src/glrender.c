@@ -945,6 +945,11 @@ int Gl_Init(int framebuffers)
         MatchLog_Printf(3, "GL: Vita capability probe failed; renderer unavailable.\n");
         return 0;
     }
+#elif defined(MUGEN_PS5)
+    if (!gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress)) {
+        Log_Printf("GL: PS5 Compatibility context loader failed.\n");
+        return 0;
+    }
 #else
     gladLoadGL();
 #endif

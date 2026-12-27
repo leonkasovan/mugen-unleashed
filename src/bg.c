@@ -281,8 +281,22 @@ Bg *Bg_Load(const char *name, Ini *ini, const char *dir, SpriteSet *sprites, Ani
                 break;
             }
             /* fall through */
+#elif defined(MUGEN_PS5)
+        case 'v':
+            if (_stricmp(s, "video") == 0) {
+                /* Preserve the element's index, ID and position links even
+                   when this build has no decoder to draw its video. */
+                Log_Printf("PS5: video background %s disabled; keeping a non-drawing element\n",
+                           header);
+                type = BG_TYPE_DUMMY;
+                break;
+            }
+            /* fall through */
 #endif
         default:
+#ifdef MUGEN_PS5
+            Log_Printf("Unsupported background element type: %s in %s\n", s, header);
+#endif
             MatchLog_Printf(3, "Invalid type: %s in %s\n", s, header);
             Bg_Free(bg);
             return NULL;

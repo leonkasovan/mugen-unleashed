@@ -4,6 +4,9 @@
  */
 #include "mugen.h"
 #include <time.h>
+#ifdef MUGEN_PS5
+#include "diagnostics.h"
+#endif
 
 /* Number of mugen.log lines kept in memory for the error dialog. */
 #define LOG_MIRROR_LINES 64
@@ -68,7 +71,15 @@ int Log_Init(void)
     Log *log;
     TextRing *mirror;
 
+    int owns_fp = 1;
+
     fp = fopen("mugen.log", "wt");
+#ifdef MUGEN_PS5
+    if (fp == NULL) {
+        fp = MugenPs5_EngineLog();
+        owns_fp = 0;
+    }
+#endif
 #ifdef MUGEN_VITA_GL
     /*
      * PS Vita port (port/psvita): the launch directory is not always writable
@@ -89,12 +100,14 @@ int Log_Init(void)
     }
     log = Mem_Calloc(1, sizeof(Log));
     if (log == NULL) {
-        fclose(fp);
+        if (owns_fp) {
+            fclose(fp);
+        }
     } else {
         log->level = 9;
         log->fp = fp;
         log->autoflush = 1;
-        log->owns_fp = 1;
+        log->owns_fp = owns_fp;
     }
     g_log = log;
     if (log == NULL) {
@@ -180,7 +193,11 @@ void Log_VWrite(Log *log, va_list ap, int level, const char *fmt)
     }
     _vsnprintf(buf, LOG_LINE_SIZE - 1, fmt, ap);
     buf[LOG_LINE_SIZE - 1] = '\0';
-    if (g_logTimeStamps != 0) {
+    int timestamps = g_logTimeStamps != 0;
+#ifdef MUGEN_PS5
+    timestamps = timestamps || (log == g_log && log->fp == MugenPs5_EngineLog());
+#endif
+    if (timestamps) {
         Log_WriteStamped(log->fp, buf);
     } else {
         fprintf(log->fp, "%s", buf);
@@ -188,6 +205,12 @@ void Log_VWrite(Log *log, va_list ap, int level, const char *fmt)
     if (log->autoflush) {
         fflush(log->fp);
     }
+#ifdef MUGEN_PS5
+    FILE *persistent_log = MugenPs5_EngineLog();
+    if (log == g_log && persistent_log != NULL && persistent_log != log->fp) {
+        Log_WriteStamped(persistent_log, buf);
+    }
+#endif
     if (log->mirror != NULL) {
         TextRing_Append(log->mirror, buf);
     }

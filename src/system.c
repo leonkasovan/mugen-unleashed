@@ -28,6 +28,9 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#ifdef MUGEN_PS5
+#include "storage.h"
+#endif
 #include "configembed.h"
 #include "sprite_shader.h"
 
@@ -161,7 +164,14 @@ void System_Init(void)
 #else
     /* Port fix: preserve the startup request, but expose a failed optional
      * subsystem instead of making its rollback look like zero input devices. */
+#ifdef MUGEN_PS5
+    if (SDL_Init(SDL_INIT_TIMER | SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) < 0) {
+        Log_Printf("PS5 SDL initialization failed: %s\n", SDL_GetError());
+        exit(EXIT_FAILURE);
+    }
+#else
     if (SDL_Init(0xFFFF) < 0) Log_Printf("SDL startup initialization failed: %s\n", SDL_GetError());
+#endif
 #endif
     g_libraryError = LIBERR_NONE;
     g_unused505200 = 0;
@@ -185,9 +195,16 @@ void System_Init(void)
         printf("Can't allocate error clipboard.\n\n");
         exit(1);
     }
+#ifdef MUGEN_PS5
+    /* The startup code has already verified the mounted asset path. Native
+     * title file access does not depend on the process working directory. */
+    snprintf(g->cwd, sizeof(g->cwd), "%s/", MugenPs5_AssetRoot);
+    Log_Printf("PS5 asset directory: %s\n", g->cwd);
+#else
     if (_getcwd(g->cwd, sizeof(g->cwd)) != NULL) {
         System_NormalizeCwd(g_game->cwd);
     }
+#endif
     g = g_game;
     if (args->game_dir[0] != '\0') {
         g->game_dir[0] = '\0';

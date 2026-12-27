@@ -487,6 +487,9 @@ SDL_Surface *Sdl2_SetVideoMode(int width, int height, int bpp, Uint32 flags)
 
     if (is_gl) {
         if (g_sdl2Video.gl == NULL) {
+#ifdef MUGEN_PS5
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+#endif
             g_sdl2Video.gl = SDL_GL_CreateContext(g_sdl2Video.window);
             if (g_sdl2Video.gl == NULL) {
                 Log_Printf("video: SDL_GL_CreateContext failed: %s\n", SDL_GetError());

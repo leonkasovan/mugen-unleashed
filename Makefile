@@ -37,6 +37,7 @@
 #   make validate     build tools/validate, the asset-path checker (see below);
 #                     it has its own section with the cross-compile line
 #   make sffcli       build the standalone SFF inspector, PNG exporter and optimizer
+#   make pkg       build the installable PS5 homebrew PKG (Linux/WSL)
 #   make sndcli       build the standalone SND converter (requires CMake and Ninja)
 #
 # The window icon comes from res/icons/*.ico (see "the window icon" below).
@@ -1555,6 +1556,10 @@ else
 	done
 	@echo "static libraries ok: $(CHECK_LIBS) in $(SDK_LIB_DIR)"
 endif
+
+.PHONY: pkg
+pkg:
+	bash port/ps5/build.sh --pkg
 
 # --- housekeeping -----------------------------------------------------------
 
