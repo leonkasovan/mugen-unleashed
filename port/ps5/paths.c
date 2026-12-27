@@ -1,9 +1,13 @@
 #include "storage.h"
 
+#include <SDL.h>
+
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
+#include <stdatomic.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -12,6 +16,60 @@
 enum { PATH_CAPACITY = 2048 };
 const char *MugenPs5_AssetRoot = MUGEN_PS5_APP_ROOT "/mugen";
 const char *MugenPs5_SettingsRoot = MUGEN_PS5_SANDBOX_STATE;
+const char *MugenPs5_PortConfig = MUGEN_PS5_APP_ROOT "/assets/mugen.ps5.cfg";
+
+typedef struct AssetIoCalls {
+    uint64_t ticks;
+    unsigned int count;
+} AssetIoCalls;
+
+/* Load phases run on the game thread. Audio and background workers can use
+ * these wrappers concurrently, but their I/O is outside the phase totals. */
+static _Atomic SDL_threadID asset_io_owner;
+static struct {
+    const char *phase;
+    uint64_t started;
+    uint64_t bytes;
+    AssetIoCalls opens, reads, seeks;
+} asset_io;
+
+void MugenPs5_BeginAssetIo(const char *phase)
+{
+    memset(&asset_io, 0, sizeof(asset_io));
+    asset_io.phase = phase;
+    asset_io.started = SDL_GetPerformanceCounter();
+    atomic_store_explicit(&asset_io_owner, SDL_ThreadID(), memory_order_release);
+}
+
+void MugenPs5_EndAssetIo(void)
+{
+    atomic_store_explicit(&asset_io_owner, 0, memory_order_release);
+    const double ms = 1000.0 / (double)SDL_GetPerformanceFrequency();
+    const double wall = (double)(SDL_GetPerformanceCounter() - asset_io.started) * ms;
+    fprintf(stderr, "[ps5-asset-io] %s wall=%.1f ms fopen=%u/%.1f ms "
+                    "read=%u/%.1f ms (%llu bytes) fseek=%u/%.1f ms\n",
+            asset_io.phase, wall, asset_io.opens.count, (double)asset_io.opens.ticks * ms,
+            asset_io.reads.count, (double)asset_io.reads.ticks * ms,
+            (unsigned long long)asset_io.bytes, asset_io.seeks.count,
+            (double)asset_io.seeks.ticks * ms);
+}
+
+static uint64_t asset_io_call_start(void)
+{
+    const SDL_threadID owner = atomic_load_explicit(&asset_io_owner, memory_order_acquire);
+    return owner != 0 && owner == SDL_ThreadID() ? SDL_GetPerformanceCounter() : 0;
+}
+
+static void asset_io_call_end(AssetIoCalls *calls, uint64_t started, size_t bytes)
+{
+    if (started != 0) {
+        int saved_errno = errno;
+        calls->ticks += SDL_GetPerformanceCounter() - started;
+        ++calls->count;
+        asset_io.bytes += bytes;
+        errno = saved_errno;
+    }
+}
 
 static int in_tree(const char *path, const char *root)
 {
@@ -66,8 +124,13 @@ static const char *resolve_path(const char *path, char buffer[PATH_CAPACITY], in
     }
     if (strcmp(part, "mugen.log") == 0) {
         root = "/download0";
-    } else if (write || strcmp(part, "data/mugen.cfg") == 0 ||
-               strcmp(part, "data/mugen.ps5.cfg") == 0) {
+    } else if (strcmp(part, "data/mugen.ps5.cfg") == 0) {
+        if (write) {
+            errno = EROFS;
+            return NULL;
+        }
+        return MugenPs5_PortConfig;
+    } else if (write || strcmp(part, "data/mugen.cfg") == 0) {
         root = MugenPs5_SettingsRoot;
     }
     if (snprintf(buffer, PATH_CAPACITY, "%s/%s", root, part) >= PATH_CAPACITY) {
@@ -82,7 +145,40 @@ FILE *__wrap_fopen(const char *path, const char *mode)
 {
     char buffer[PATH_CAPACITY];
     path = resolve_path(path, buffer, strpbrk(mode, "wa+") != NULL);
-    return path == NULL ? NULL : __real_fopen(path, mode);
+    if (path == NULL) {
+        return NULL;
+    }
+    uint64_t started = asset_io_call_start();
+    FILE *file = __real_fopen(path, mode);
+    asset_io_call_end(&asset_io.opens, started, 0);
+    return file;
+}
+
+size_t __real_fread(void *, size_t, size_t, FILE *);
+size_t __wrap_fread(void *buffer, size_t size, size_t count, FILE *file)
+{
+    uint64_t started = asset_io_call_start();
+    size_t read = __real_fread(buffer, size, count, file);
+    asset_io_call_end(&asset_io.reads, started, read * size);
+    return read;
+}
+
+char *__real_fgets(char *, int, FILE *);
+char *__wrap_fgets(char *buffer, int size, FILE *file)
+{
+    uint64_t started = asset_io_call_start();
+    char *line = __real_fgets(buffer, size, file);
+    asset_io_call_end(&asset_io.reads, started, started != 0 && line != NULL ? strlen(line) : 0);
+    return line;
+}
+
+int __real_fseek(FILE *, long, int);
+int __wrap_fseek(FILE *file, long offset, int origin)
+{
+    uint64_t started = asset_io_call_start();
+    int result = __real_fseek(file, offset, origin);
+    asset_io_call_end(&asset_io.seeks, started, 0);
+    return result;
 }
 
 int __real_open(const char *, int, ...);

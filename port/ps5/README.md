@@ -2,7 +2,7 @@
 
 This port targets the MUGEN title screen and one DualSense. It uses the desktop
 renderer through the PS5 SDL2 bridge in an OpenGL Compatibility context.
-The first milestone starts with sound disabled.
+The audio-enabled build uses the native PS5 SDL2 audio driver.
 
 ## Building
 
@@ -50,15 +50,22 @@ Use the native SDL2 bridge from the same PS5 OpenGL checkout and pass it the
 verified SDK prefix. The successful build used the PS5 SDL fork's SDL
 **2.30.12** at `8c56053f13ca13a0c050de613706ff69eb615836`. The bridge
 builder records the matched SDK and SDL inputs in `receipt.json`.
+The included `sdl2-audio.patch` adds the native SDL2 `--audio` option
+to the PS5 OpenGL checkout if it is absent. The patch was checked against
+PS5 OpenGL commit `490f369`.
 
 ```bash
 git clone --no-checkout https://github.com/ps5-payload-dev/SDL.git "$SDL_SOURCE"
 git -C "$SDL_SOURCE" checkout 8c56053f13ca13a0c050de613706ff69eb615836
 
 cd "$PS5_OPENGL_REFERENCE"
-SDL_BUILD="$(mktemp -d "$HOME/ps5-sdl2-build.XXXXXX")"
+if ! python3 integration/SDL2/build.py --help | grep -q -- '--audio'; then
+  git apply "$MUGEN_SOURCE/port/ps5/sdl2-audio.patch"
+fi
+mkdir -p build
+SDL_BUILD="$(mktemp -d "$PS5_OPENGL_REFERENCE/build/mugen-sdl2.XXXXXX")"
 rmdir "$SDL_BUILD"
-python3 integration/SDL2/build.py native \
+python3 integration/SDL2/build.py native --audio \
   --sdl-source "$SDL_SOURCE" \
   --sdk-prefix "$PS5_OPENGL_PREFIX" \
   --payload-sdk "$PS5_PAYLOAD_SDK" \
@@ -320,8 +327,51 @@ jobs_wait({"job_id":"<mugen-runtime.log download job_id>","timeout_s":8})
   regular launch.
 
 The KFM test skips the video background layer because the PS5 build has no
-video-background decoder. Its sprite background remains in use. Sound is
-disabled in this build.
+video-background decoder. Its sprite background remains in use. For audio validation, check the mixer driver, sound-effect startup, and background-music playback in the log.
+
+### Diagnose loading time
+
+Starting with v01.004.000, look for `[ps5-load]` in `mugen-runtime.log` for OpenGL
+startup, stage backgrounds, and each character sprite archive. The
+`[ps5-asset-io]` lines still report file access separately.
+
+- `cpu_decode_ms` measures the pixel decoder calls. A streamed PCX can
+  also read bytes within the decoder.
+- `texture_upload_ms` measures time inside the GL upload calls, and
+  `texture_allocate_ms` measures allocations without pixel data.
+- `readback_ms` includes synchronous readback and any wait inside it.
+  `gpu_finish_ms` is the separate completion wait after the phase's
+  `work_ms`. It includes outstanding GL work in the current context.
+- Startup also reports window, context, GL entry-point loading,
+  calibration, and shaders. Calibration includes its readbacks and
+  uploads, so those columns overlap.
+
+The completion boundary follows the [core33-cubes profile](https://github.com/BlackBearRevived/ps5-opengl/blob/main/examples/core33-cubes/profile.h).
+MUGEN adds one such wait per profiled phase with a current GL context.
+
+### PS5-064 startup timings
+
+The measurements are from one KFM Quick VS launch per version on
+PS5-064, firmware **14.10**, at 1920×1080 with native SDL2 audio enabled.
+The OpenGL startup row is `work_ms` from `[ps5-load]` before the
+end-of-phase GPU wait.
+
+| Startup phase | v01.004.000 | v01.005.000 | Reduction |
+| --- | ---: | ---: | ---: |
+| OpenGL startup | 19.91 s | 9.47 s | 52.4% |
+| Shader setup | 12.96 s | 3.92 s | 69.7% |
+| Calibration | 6.66 s | 5.23 s | 21.5% |
+| Synchronous readback | 1.64 s | 0.40 s | 75.6% |
+| Startup readback calls | 261 | 6 | 97.7% |
+
+The v01.005.000 palette probe checked all 256 indices in one readback.
+The individual probes remain available as a fallback. The six common
+2D shader programs link at startup, and perspective variants link on
+first use. The readback row overlaps with calibration.
+
+Both packages completed one KFM round and requested exit with status
+`0`. Eight checked files in the external `mugen/` tree matched their
+pre-test checksums in both runs.
 
 ### Log locations when persistent storage is unavailable
 

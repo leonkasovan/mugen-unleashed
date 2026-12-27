@@ -6,6 +6,9 @@
  * points, which dispatch to the OpenGL renderer or to the software one.
  */
 #include "mugen.h"
+#ifdef MUGEN_PS5
+#include "load_profile.h"
+#endif
 #include "sffatlas.h"
 #include <limits.h>
 #ifdef MUGEN_GLES
@@ -193,16 +196,20 @@ int Sprite_Init(unsigned int flags, Sprite *spr, int format, void *data, size_t 
             }
             return 0;
         }
+#ifdef MUGEN_PS5
+        uint64_t decode_started = MugenPs5_LoadTick();
+#endif
+        int decoded = g_spriteDecoders[format](data, size, out);
+#ifdef MUGEN_PS5
+        MugenPs5_LoadRecord(PS5_LOAD_DECODE, decode_started);
+#endif
         /* Port addition: LZ4 (13) reports a status; -1 means the decode failed. */
-        if (format == 13 && g_spriteDecoders[format](data, size, out) < 0) {
+        if (format == 13 && decoded < 0) {
             free(out);
             if (owns) {
                 free(data);
             }
             return 0;
-        }
-        if (format != 13) {
-            g_spriteDecoders[format](data, size, out);
         }
         if (owns) {
             free(data);

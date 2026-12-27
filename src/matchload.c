@@ -23,7 +23,13 @@
 #include <pthread.h>
 
 #include "mugen.h"
+#ifdef MUGEN_PS5
+#include "load_profile.h"
+#endif
 #include "sprite_shader.h"
+#ifdef MUGEN_PS5
+#include "storage.h"
+#endif
 
 /* Timer_GetTicks as the original inlines it (Timer_Count included). */
 static int Ml_TimerTicks(void)
@@ -101,13 +107,23 @@ void Match_LoadAssets(void)
     g->player_id_next = 0;
     Log_Printf("Loading match assets...\n");
     g_game->match_load_ticks = (int)Timer_GetTicks();
-    if (!Stage_Load(&g_game->stage)) {
+#ifdef MUGEN_PS5
+    MugenPs5_BeginAssetIo("stage load and activation");
+#endif
+    int stage_loaded = Stage_Load(&g_game->stage) && Stage_Activate(&g_game->stage);
+#ifdef MUGEN_PS5
+    MugenPs5_EndAssetIo();
+#endif
+    if (!stage_loaded) {
         Error_Exit();
     }
-    if (!Stage_Activate(&g_game->stage)) {
-        Error_Exit();
-    }
+#ifdef MUGEN_PS5
+    MugenPs5_BeginAssetIo("fighters and match setup");
+#endif
     if (!Match_LoadTeamFaces()) {
+#ifdef MUGEN_PS5
+        MugenPs5_EndAssetIo();
+#endif
         return;
     }
     Helpers_Alloc();
@@ -118,6 +134,9 @@ void Match_LoadAssets(void)
     memcpy(&g->match_members[0], &g->teams[0].members[g->teams[0].cur_member], sizeof(TeamMember));
     memcpy(&g->match_members[1], &g->teams[1].members[g->teams[1].cur_member], sizeof(TeamMember));
     Match_Start();
+#ifdef MUGEN_PS5
+    MugenPs5_EndAssetIo();
+#endif
     g = g_game;
     g->match_load_ticks = Ml_TimerTicks() - g->match_load_ticks;
     Log_Printf("Match assets initialized OK");
@@ -791,9 +810,15 @@ int Stage_LoadBg(Stage *st, Ini *ini)
             }
         }
     }
+#ifdef MUGEN_PS5
+    int bg_profile = MugenPs5_LoadBegin("stage-background", NULL);
+#endif
     bg = Bg_Load("BG", ini, dir, NULL, NULL);
     st->bg = bg;
     if (bg == NULL) {
+#ifdef MUGEN_PS5
+        MugenPs5_LoadEnd(bg_profile, 0);
+#endif
         return 0;
     }
     {
@@ -805,6 +830,9 @@ int Stage_LoadBg(Stage *st, Ini *ini)
             Bg_SetLegacy(st->bg);
         }
     }
+#ifdef MUGEN_PS5
+    MugenPs5_LoadEnd(bg_profile, 1);
+#endif
     return 1;
 }
 

@@ -135,15 +135,13 @@ static int ensure_directory(const char *path)
     return startup_error("mkdir", path, errno);
 }
 
-static int prepare_settings(const char *root, const char *game_config, const char *port_config)
+static int prepare_settings(const char *root, const char *game_config)
 {
-    char directory[128], game_destination[128], port_destination[128];
+    char directory[128], game_destination[128];
     snprintf(directory, sizeof(directory), "%s/data", root);
     snprintf(game_destination, sizeof(game_destination), "%s/mugen.cfg", directory);
-    snprintf(port_destination, sizeof(port_destination), "%s/mugen.ps5.cfg", directory);
     if (!ensure_directory(root) || !ensure_directory(directory) ||
-        !seed_file(game_config, game_destination) ||
-        !seed_file(port_config, port_destination)) {
+        !seed_file(game_config, game_destination)) {
         return 0;
     }
     MugenPs5_SettingsRoot = root;
@@ -166,15 +164,16 @@ static int prepare_storage(void)
             return 0;
         }
     }
+    MugenPs5_PortConfig = port_config;
     for (size_t i = 0; i < sizeof(asset_roots) / sizeof(asset_roots[0]); ++i) {
         snprintf(game_config, sizeof(game_config), "%s/data/mugen.cfg", asset_roots[i]);
         if (!check_input(game_config)) {
             continue;
         }
-        if (!prepare_settings(MUGEN_PS5_SANDBOX_STATE, game_config, port_config)) {
+        if (!prepare_settings(MUGEN_PS5_SANDBOX_STATE, game_config)) {
             startup_log("Startup: sandbox settings unavailable; checking shared application state\n");
             if (!ensure_directory("/data/mugen-unleashed") ||
-                !prepare_settings(MUGEN_PS5_SHARED_STATE, game_config, port_config)) {
+                !prepare_settings(MUGEN_PS5_SHARED_STATE, game_config)) {
                 continue;
             }
         }
@@ -190,8 +189,7 @@ static int prepare_storage(void)
 int main(void)
 {
     char name[] = "mugen-ps5";
-    char no_sound[] = "-nosound";
-    char *args[] = {name, no_sound, NULL};
+   char *args[] = {name, NULL};
 
     MugenPs5_StartupStage("entry to application main");
     SDL_SetMainReady();
@@ -203,12 +201,12 @@ int main(void)
     /* A one-shot request outside the game tree runs the same executable
        directly in Quick VS for console validation. */
     if (unlink("/data/mugen-unleashed/test-kfm.once") == 0) {
-        char *match_args[] = { name, no_sound, "-p1", "kfm", "-p2", "kfm",
+        char *match_args[] = { name, "-p1", "kfm", "-p2", "kfm",
                                "-p1.ai", "1", "-p2.ai", "1",
                                "-s", "kfm.def", "-rounds", "1", NULL };
         startup_log("Startup: one-shot KFM Quick VS validation\n");
         return MugenPs5_EngineMain((int)(sizeof(match_args) / sizeof(match_args[0])) - 1,
                                   match_args);
     }
-    return MugenPs5_EngineMain(2, args);
+    return MugenPs5_EngineMain(1, args);
 }

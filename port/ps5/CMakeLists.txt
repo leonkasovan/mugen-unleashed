@@ -26,7 +26,7 @@ add_custom_command(OUTPUT "${generated}/lua_scripts_data.h"
   COMMAND sh "${embed}" "${root}/res/lua" "${generated}/lua_scripts_data.h" lua hex lua vector.lua
   DEPENDS ${scripts} "${embed}" VERBATIM)
 
-add_library(mugen_ps5 STATIC ${engine} ${lua} ${resample} startup.c paths.c libc.c diagnostics.c
+add_library(mugen_ps5 STATIC ${engine} ${lua} ${resample} startup.c paths.c libc.c diagnostics.c load_profile.c
   "${root}/third_party/glad-2.1/glad.c"
   "${root}/third_party/minizip-0.15/unzip.c"
   "${root}/third_party/lz4/lz4.c"

@@ -30,6 +30,9 @@
  * window, context, renderer or texture.
  */
 #include "mugen.h"
+#ifdef MUGEN_PS5
+#include "load_profile.h"
+#endif
 #ifndef ANDROID_PORT
 #ifdef _WIN32
 #include <SDL_syswm.h>
@@ -448,8 +451,14 @@ SDL_Surface *Sdl2_SetVideoMode(int width, int height, int bpp, Uint32 flags)
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 #endif
+#ifdef MUGEN_PS5
+        uint64_t window_started = MugenPs5_LoadTick();
+#endif
         g_sdl2Video.window = SDL_CreateWindow("M.U.G.E.N", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                               want_w, want_h, Sdl2_WindowFlags(flags));
+#ifdef MUGEN_PS5
+        MugenPs5_LoadRecord(PS5_LOAD_WINDOW, window_started);
+#endif
         if (g_sdl2Video.window == NULL) {
             Log_Printf("video: SDL_CreateWindow failed: %s\n", SDL_GetError());
             return NULL;
@@ -489,8 +498,12 @@ SDL_Surface *Sdl2_SetVideoMode(int width, int height, int bpp, Uint32 flags)
         if (g_sdl2Video.gl == NULL) {
 #ifdef MUGEN_PS5
             SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+            uint64_t context_started = MugenPs5_LoadTick();
 #endif
             g_sdl2Video.gl = SDL_GL_CreateContext(g_sdl2Video.window);
+#ifdef MUGEN_PS5
+            MugenPs5_LoadRecord(PS5_LOAD_CONTEXT, context_started);
+#endif
             if (g_sdl2Video.gl == NULL) {
                 Log_Printf("video: SDL_GL_CreateContext failed: %s\n", SDL_GetError());
                 return NULL;

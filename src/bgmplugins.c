@@ -283,6 +283,9 @@ int Sdlmix_Start(void *instance)
     }
     Mix_HookMusicFinished(Sdlmix_OnFinished);
 #endif
+#ifdef MUGEN_PS5
+    Log_Printf("PS5 mixer started background music\n");
+#endif
     return 0;
 }
 

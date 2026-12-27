@@ -27,6 +27,12 @@
 #define SCREEN_LOCK(m)      (BGM_MUTEX_LOCK())
 #define SCREEN_UNLOCK(m)    (BGM_MUTEX_UNLOCK())
 
+#ifdef MUGEN_PS5
+#include "storage.h"
+
+static int ps5_pause_end_match;
+#endif
+
 /* The global PalFX back to neutral, with a new serial (inlined by the original). */
 static void Gl_ResetPalFx(void)
 {
@@ -72,10 +78,16 @@ int Game_LoopInit(ScreenLoop *screen)
         g = g_game;
     } else {
         Log_Printf("Unloading match assets\n");
+#ifdef MUGEN_PS5
+        MugenPs5_BeginAssetIo("return to screen cleanup");
+#endif
         Match_FreeAssets();
         Players_ReleaseSlots();
         Players_Free();
         Stage_Unload(&g_game->stage);
+#ifdef MUGEN_PS5
+        MugenPs5_EndAssetIo();
+#endif
         g = g_game;
         g->match_loaded = 0;
     }
@@ -826,9 +838,27 @@ int Screen_ReadInput(ScreenLoop *screen)
      * R3 is Escape. Title_Update handles its own Back action so R3 can select
      * Exit without triggering the keyboard Escape's immediate exit path. */
     if (screen->kind != 1) {
-        PadMenuAction action = Pads_MenuAction(screen->input2,
-                                               screen->kind == 4 ? PAD_CONTEXT_MATCH : PAD_CONTEXT_MENU);
+        PadMenuContext context = screen->kind == 4 ? PAD_CONTEXT_MATCH : PAD_CONTEXT_MENU;
+#ifdef MUGEN_PS5
+        if (context == PAD_CONTEXT_MATCH && g->defocus_paused) {
+            context = g->training_menu ? PAD_CONTEXT_TRAINING_PAUSE : PAD_CONTEXT_PAUSED_MATCH;
+        }
+#endif
+        PadMenuAction action = Pads_MenuAction(screen->input2, context);
         if (action != PAD_MENU_NONE) screen->input2 = 0;
+#ifdef MUGEN_PS5
+        if (action == PAD_MENU_UP || action == PAD_MENU_DOWN) {
+            ps5_pause_end_match = action == PAD_MENU_DOWN;
+        } else if (action == PAD_MENU_ACCEPT) {
+            action = ps5_pause_end_match ? PAD_MENU_BACK : PAD_MENU_PAUSE;
+        } else if (action == PAD_MENU_BACK && (context == PAD_CONTEXT_PAUSED_MATCH ||
+                                              context == PAD_CONTEXT_TRAINING_PAUSE)) {
+            action = PAD_MENU_PAUSE;
+        }
+        if (action == PAD_MENU_PAUSE && !g->defocus_paused) {
+            ps5_pause_end_match = 0;
+        }
+#endif
         if (action == PAD_MENU_BACK || action == PAD_MENU_PAUSE) {
             screen->key = action == PAD_MENU_BACK ? SDLK_ESCAPE : ENGINE_KEY_PAUSE;
             screen->key_code = 0;
@@ -1454,10 +1484,21 @@ void Game_PrePresent(SpriteSet *set, int sprite)
     if (g->defocus_paused != 0 && g->screenshot_requested == 0) {
         if (g->training_menu == 0) {
             int cx = g_targetWidth / 2;
+#ifdef MUGEN_PS5
+            int cy = g_targetHeight / 2;
+            ((GfxRectFn)g_gfxDrawRect)(cx - 104, cy - 42, cx + 104, cy + 42, Video_MapRGB(0x50, 0x50, 0x80));
+            g_gfxBlendRect(cx - 103, cy - 41, cx + 103, cy + 41, Video_MapRGB(0x18, 0x18, 0x28), 0x100, 0x30);
+            Font_DrawText("PAUSED", g_game->font_medium, cx, cy - 24, 0, 0, 0x100, 0x100, 0x100);
+            Font_DrawText(ps5_pause_end_match ? "Resume" : "> Resume", g_game->font_medium,
+                          cx, cy, 0, 0, 0x100, 0x100, 0x100);
+            Font_DrawText(ps5_pause_end_match ? "> End Match" : "End Match", g_game->font_medium,
+                          cx, cy + 21, 0, 0, 0x100, 0x100, 0x100);
+#else
             ((GfxRectFn)g_gfxDrawRect)(cx - 27, 8, cx + 27, 27, Video_MapRGB(0x50, 0x50, 0x80));
             ((GfxRectFn)g_gfxDrawRect)(cx - 26, 9, cx + 26, 26, Video_MapRGB(0xC0, 0xC0, 0xF0));
             g_gfxBlendRect(cx - 25, 10, cx + 25, 25, Video_MapRGB(0, 0, 0x18), 0x100, 0x80);
             Font_DrawText("PAUSED", g_game->font_medium, cx, 20, 0, 0, 0x100, 0x100, 0x100);
+#endif
         } else {
             Training_Draw();
         }

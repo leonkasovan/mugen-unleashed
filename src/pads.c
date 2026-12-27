@@ -428,7 +428,11 @@ typedef struct PadCtrlMap {
     const char *name;
 } PadCtrlMap;
 
+#ifdef MUGEN_PS5
+static PadCtrlMap pad_ctrl_map[] = {
+#else
 static const PadCtrlMap pad_ctrl_map[] = {
+#endif
     { SDL_CONTROLLER_BUTTON_DPAD_UP, PAD_CTRL_UP, KEY_JUMP, "Up" },
     { SDL_CONTROLLER_BUTTON_DPAD_DOWN, PAD_CTRL_DOWN, KEY_CROUCH, "Down" },
     { SDL_CONTROLLER_BUTTON_DPAD_LEFT, PAD_CTRL_LEFT, KEY_LEFT, "Left" },
@@ -441,6 +445,13 @@ static const PadCtrlMap pad_ctrl_map[] = {
     { SDL_CONTROLLER_BUTTON_X, PAD_CTRL_X, KEY_A, "X" },
     { SDL_CONTROLLER_BUTTON_Y, PAD_CTRL_Y, KEY_B, "Y" },
     { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, PAD_CTRL_Z, KEY_Y, "Z" },
+#elif defined(MUGEN_PS5)
+    { SDL_CONTROLLER_BUTTON_A, PAD_CTRL_A, KEY_A, "A" },
+    { SDL_CONTROLLER_BUTTON_B, PAD_CTRL_B, KEY_B, "B" },
+    { SDL_CONTROLLER_BUTTON_INVALID, PAD_CTRL_C, KEY_C, "C" },
+    { SDL_CONTROLLER_BUTTON_X, PAD_CTRL_X, KEY_X, "X" },
+    { SDL_CONTROLLER_BUTTON_Y, PAD_CTRL_Y, KEY_Y, "Y" },
+    { SDL_CONTROLLER_BUTTON_INVALID, PAD_CTRL_Z, KEY_Z, "Z" },
 #else
     { SDL_CONTROLLER_BUTTON_A, PAD_CTRL_A, KEY_A, "A" },
     { SDL_CONTROLLER_BUTTON_B, PAD_CTRL_B, KEY_B, "B" },
@@ -449,13 +460,69 @@ static const PadCtrlMap pad_ctrl_map[] = {
     { SDL_CONTROLLER_BUTTON_Y, PAD_CTRL_Y, KEY_Y, "Y" },
     { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, PAD_CTRL_Z, KEY_Z, "Z" },
 #endif
+#ifdef MUGEN_PS5
+    { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, PAD_CTRL_START, KEY_START, "Taunt" },
+    { SDL_CONTROLLER_BUTTON_START, PAD_CTRL_SELECT, -1, "Menu" },
+    { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, PAD_BACK_CODE, -1, "Back" },
+#else
     { SDL_CONTROLLER_BUTTON_START, PAD_CTRL_START, KEY_START, "Start" },
     /* System controls have no KEY_* slot. The screen/key-config loops
      * interpret them; -1 keeps them out of the player binding table. */
     { SDL_CONTROLLER_BUTTON_BACK, PAD_CTRL_SELECT, -1, "Select" },
     { SDL_CONTROLLER_BUTTON_RIGHTSTICK, PAD_BACK_CODE, -1, "Back (R3)" },
+#endif
 };
 #define PAD_CTRL_MAP_COUNT ((int)(sizeof(pad_ctrl_map) / sizeof(pad_ctrl_map[0])))
+
+#ifdef MUGEN_PS5
+static SDL_GameControllerAxis ps5_attack_axes[] = {
+    SDL_CONTROLLER_AXIS_TRIGGERRIGHT, SDL_CONTROLLER_AXIS_TRIGGERLEFT,
+};
+static const int ps5_attack_codes[] = { PAD_CTRL_C, PAD_CTRL_Z };
+static const char *const ps5_attack_names[] = { "C", "Z" };
+
+void Pads_LoadPs5Bindings(Ini *ini)
+{
+    SDL_GameControllerButton buttons[PAD_CTRL_MAP_COUNT];
+    SDL_GameControllerAxis axes[SDL_arraysize(ps5_attack_axes)];
+
+    if (Ini_SelectGroup(ini, "PS5 Controller") == -1) {
+        return;
+    }
+    for (int i = 0; i < PAD_CTRL_MAP_COUNT; ++i) {
+        const PadCtrlMap *binding = &pad_ctrl_map[i];
+        const char *value = binding->code >= PAD_CTRL_START ? Ini_GetValue(ini, binding->name) : NULL;
+        buttons[i] = value != NULL ? SDL_GameControllerGetButtonFromString(value) : binding->button;
+        if (value != NULL &&
+            buttons[i] != SDL_CONTROLLER_BUTTON_RIGHTSHOULDER &&
+            buttons[i] != SDL_CONTROLLER_BUTTON_LEFTSHOULDER &&
+            buttons[i] != SDL_CONTROLLER_BUTTON_START) {
+            Log_Printf("pads: invalid PS5 binding %s=%s; keeping defaults\n", binding->name, value);
+            return;
+        }
+        for (int j = 0; buttons[i] != SDL_CONTROLLER_BUTTON_INVALID && j < i; ++j) {
+            if (buttons[i] == buttons[j]) {
+                Log_Printf("pads: duplicate PS5 binding for %s; keeping defaults\n", binding->name);
+                return;
+            }
+        }
+    }
+    for (int i = 0; i < (int)SDL_arraysize(axes); ++i) {
+        const char *value = Ini_GetValue(ini, ps5_attack_names[i]);
+        axes[i] = value != NULL ? SDL_GameControllerGetAxisFromString(value) : ps5_attack_axes[i];
+        if ((axes[i] != SDL_CONTROLLER_AXIS_TRIGGERLEFT && axes[i] != SDL_CONTROLLER_AXIS_TRIGGERRIGHT) ||
+            (i > 0 && axes[i] == axes[0])) {
+            Log_Printf("pads: invalid PS5 trigger binding for %s; keeping defaults\n", ps5_attack_names[i]);
+            return;
+        }
+    }
+    for (int i = 0; i < PAD_CTRL_MAP_COUNT; ++i) {
+        pad_ctrl_map[i].button = buttons[i];
+    }
+    memcpy(ps5_attack_axes, axes, sizeof(axes));
+    Log_Printf("pads: loaded [PS5 Controller] bindings\n");
+}
+#endif
 
 /*
  * Port fix: pads whose SDL mapping leaves the system buttons out.
@@ -605,6 +672,24 @@ PadMenuAction Pads_MenuAction(unsigned int code, PadMenuContext context)
     int slot = (int)(button / PAD_BUTTONS);
     int local = (int)(button % PAD_BUTTONS);
 
+#ifdef MUGEN_PS5
+    if (button < INPUT_PAD_COUNT && Pads_SlotUsesController(slot)) {
+        int released = (code & PAD_RELEASE) != 0;
+        if (local == PAD_SELECT_CODE) {
+            return !released && (context == PAD_CONTEXT_MATCH || context == PAD_CONTEXT_PAUSED_MATCH ||
+                                 context == PAD_CONTEXT_TRAINING_PAUSE) ? PAD_MENU_PAUSE : PAD_MENU_CONSUMED;
+        }
+        if (local == PAD_BACK_CODE) {
+            return released ? PAD_MENU_CONSUMED : PAD_MENU_BACK;
+        }
+        if (context == PAD_CONTEXT_PAUSED_MATCH) {
+            if (local == PAD_CTRL_UP) return released ? PAD_MENU_CONSUMED : PAD_MENU_UP;
+            if (local == PAD_CTRL_DOWN) return released ? PAD_MENU_CONSUMED : PAD_MENU_DOWN;
+            if (local == PAD_CTRL_A) return released ? PAD_MENU_CONSUMED : PAD_MENU_ACCEPT;
+        }
+    }
+    return PAD_MENU_NONE;
+#else
     if (button >= INPUT_PAD_COUNT || !Pads_SlotUsesController(slot) ||
         (local != PAD_SELECT_CODE && local != PAD_BACK_CODE)) {
         return PAD_MENU_NONE;
@@ -614,6 +699,7 @@ PadMenuAction Pads_MenuAction(unsigned int code, PadMenuContext context)
         return PAD_MENU_CONSUMED;
     }
     return local == PAD_SELECT_CODE && context == PAD_CONTEXT_MATCH ? PAD_MENU_PAUSE : PAD_MENU_BACK;
+#endif
 }
 
 /* Opens the game controllers that back the joysticks already opened. Returns
@@ -858,6 +944,18 @@ void Pads_HandleControllerEvent(const SDL_Event *ev)
         int first;
         int dir;
 
+#ifdef MUGEN_PS5
+        for (int index = 0; index < (int)SDL_arraysize(ps5_attack_axes); ++index) {
+            if (axis == ps5_attack_axes[index]) {
+                int button = slot * PAD_BUTTONS + ps5_attack_codes[index];
+                unsigned char pressed = value > PAD_AXIS_THRESHOLD;
+                if (g_padButtonState[button] != pressed) {
+                    Pads_SetButton(button, pressed);
+                }
+                return;
+            }
+        }
+#endif
         if (axis != SDL_CONTROLLER_AXIS_LEFTX && axis != SDL_CONTROLLER_AXIS_LEFTY) {
             return;
         }

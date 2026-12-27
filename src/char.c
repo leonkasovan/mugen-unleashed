@@ -12,6 +12,9 @@
  * CharData.consts, which every player copies.
  */
 #include "mugen.h"
+#ifdef MUGEN_PS5
+#include "load_profile.h"
+#endif
 #include "sprite_shader.h"
 #include "rollback.h"
 #include "zss_assert.h"
@@ -938,6 +941,9 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
         return NULL;
     }
     Log_Printf("  Loading sff %s...", buf);
+#ifdef MUGEN_PS5
+    int sprite_profile = MugenPs5_LoadBegin("character-sprites", buf);
+#endif
     if (is_zip) {
         Stream_ZipUnload(zs);
         c->sff = Sff_LoadZipMember(zs, buf, NULL);
@@ -945,6 +951,9 @@ CharData *Char_LoadDef(const char *dir, Stream *s)
         Path_JoinChecked(buf, dir, path, sizeof(path));
         c->sff = Sff_Load(path);
     }
+#ifdef MUGEN_PS5
+    MugenPs5_LoadEnd(sprite_profile, c->sff != NULL);
+#endif
     if (c->sff == NULL) {
         Error_Printf("Can't load %s\n", buf);
         return NULL;

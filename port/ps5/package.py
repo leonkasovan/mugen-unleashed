@@ -67,6 +67,8 @@ def main():
     for directory in ("assets", "src", "vendor"):
         (out / directory).mkdir()
     shutil.copy2(Path(__file__).with_name("mugen.ps5.cfg"), out / "assets")
+    for name in ("pic0.dds", "pic1.dds", "snd0.at9"):
+        (out / "sce_sys" / name).unlink(missing_ok=True)
     prepare_icon(out / "sce_sys/icon0.png")
     native = reference / "native-app"
     for name in ("runtime_shims.c", "app_heap.c"):
@@ -116,7 +118,7 @@ __attribute__((constructor)) static void mugen_ps5_open_logs(void) {
                  '    for (std::size_t i = 0; i < headers.size(); ++i)\n    {\n        const auto &header = headers[i];\n        if (header.type == kProgramLoad)\n            require(header.offset % kPage == header.address % kPage,\n                    "PS5 load segment file offset and address are not page-congruent");\n        write_program_header(output, i, header);\n    }\n\n    const auto build_id')
     script = out / "tools/build.sh"
     wrappers = ("malloc calloc realloc free posix_memalign malloc_usable_size "
-                "fopen open stat access opendir unlink remove rename mkdir fork link exit _exit "
+                "fopen fread fgets fseek open stat access opendir unlink remove rename mkdir fork link exit _exit "
                 "vfprintf fprintf vprintf printf fputs fputc putchar puts fwrite")
     wrap_flags = " ".join(f"--wrap={symbol}" for symbol in wrappers.split())
     replace_once(script, "--eh-frame-hdr ", f"--eh-frame-hdr {wrap_flags} ")
@@ -142,7 +144,7 @@ ninja_edge LINK "$build/llvm-pie.elf" """.rstrip(),
     title = "PPSA99141"
     param.update(titleId=title, contentId="UP9000-PPSA99141_00-MUGENUNLEASHED01",
                  conceptId="99141")
-    param["downloadDataSize"] = 256
+    param["contentVersion"] = "01.005.000"
     param["localizedParameters"]["en-US"]["titleName"] = "MUGEN Unleashed"
     (out / "sce_sys/param.json").write_text(json.dumps(param, indent=2) + "\n")
 

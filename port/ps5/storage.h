@@ -9,5 +9,9 @@
 
 extern const char *MugenPs5_AssetRoot;
 extern const char *MugenPs5_SettingsRoot;
+extern const char *MugenPs5_PortConfig;
+
+void MugenPs5_BeginAssetIo(const char *phase);
+void MugenPs5_EndAssetIo(void);
 
 #endif

@@ -50,13 +50,22 @@ typedef void (__cdecl *KeyEventFn)(unsigned int unicode, int sym, int pressed);
 typedef enum PadMenuContext {
     PAD_CONTEXT_MENU,
     PAD_CONTEXT_TITLE,
-    PAD_CONTEXT_MATCH
+    PAD_CONTEXT_MATCH,
+#ifdef MUGEN_PS5
+    PAD_CONTEXT_PAUSED_MATCH,
+    PAD_CONTEXT_TRAINING_PAUSE,
+#endif
 } PadMenuContext;
 typedef enum PadMenuAction {
     PAD_MENU_NONE,                  /* ordinary input: leave it alone */
     PAD_MENU_CONSUMED,              /* release or SELECT at the title */
     PAD_MENU_BACK,
-    PAD_MENU_PAUSE
+    PAD_MENU_PAUSE,
+#ifdef MUGEN_PS5
+    PAD_MENU_UP,
+    PAD_MENU_DOWN,
+    PAD_MENU_ACCEPT,
+#endif
 } PadMenuAction;
 #define PAD_BUTTONS         0x20    /* button codes per joystick: pad * PAD_BUTTONS + 1.. */
 

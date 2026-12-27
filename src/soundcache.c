@@ -193,6 +193,13 @@ void SoundCache_Bind(int slot, Snd *bank, int index)
 }
 void SoundCache_Started(int slot, int result)
 {
+#ifdef MUGEN_PS5
+    static int reported;
+    if (result >= 0 && !reported) {
+        Log_Printf("PS5 mixer started a sound effect on channel %d\n", result);
+        reported = 1;
+    }
+#endif
     if (result < 0) {
         if (leases[slot].sound != NULL) g_sndSlots[slot].chunk = NULL;
         SoundCache_Release(slot);

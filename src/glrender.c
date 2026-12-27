@@ -34,6 +34,9 @@
  */
 
 #include "mugen.h"
+#ifdef MUGEN_PS5
+#include "load_profile.h"
+#endif
 #include "sprite_shader.h"
 #ifdef MUGEN_VITA_GL
 #include "vita_diagnostics.h"
@@ -516,7 +519,13 @@ int GlTex_Alloc(GlTex *tex, int w, int h)
     if (tex == NULL || tex->id == 0 || !Glr_TextureSize(w, h)) return 0;
     Glr_ClearErrors();
     glBindTexture(GL_TEXTURE_2D, tex->id);
+#ifdef MUGEN_PS5
+    uint64_t allocation_started = MugenPs5_LoadTick();
+#endif
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+#ifdef MUGEN_PS5
+    MugenPs5_LoadRecord(PS5_LOAD_ALLOCATE, allocation_started);
+#endif
     err = Glr_LastError();
     if (err == GL_NO_ERROR) {
         Glr_AddMemory(tex, Gl_TexBytes((unsigned int)(w * h), GL_RGBA));
@@ -692,11 +701,17 @@ int GlTex_Upload(GlTex *tex, int h, int internal_format, int w, int format, cons
     GlTex_SetParameter(tex, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     GlTex_SetParameter(tex, GL_TEXTURE_WRAP_S, GL_CLAMP);
     GlTex_SetParameter(tex, GL_TEXTURE_WRAP_T, GL_CLAMP);
+#ifdef MUGEN_PS5
+    uint64_t upload_started = MugenPs5_LoadTick();
+#endif
     if (reuse) {
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, format, GL_UNSIGNED_BYTE, pixels);
     } else {
         glTexImage2D(GL_TEXTURE_2D, 0, internal_format, w, h, 0, format, GL_UNSIGNED_BYTE, pixels);
     }
+#ifdef MUGEN_PS5
+    MugenPs5_LoadRecord(pixels != NULL ? PS5_LOAD_UPLOAD : PS5_LOAD_ALLOCATE, upload_started);
+#endif
     err = Glr_LastError();
     if (err == GL_NO_ERROR) {
         *stored = internal_format;
@@ -733,7 +748,13 @@ int GlTex_Upload1D(GlTex *tex, int width, const void *pixels)
     glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GLR_CLAMP_TO_EDGE);
+#ifdef MUGEN_PS5
+    uint64_t upload_started = MugenPs5_LoadTick();
+#endif
     glTexImage1D(GL_TEXTURE_1D, 0, GL_RGBA, width, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+#ifdef MUGEN_PS5
+    MugenPs5_LoadRecord(pixels != NULL ? PS5_LOAD_UPLOAD : PS5_LOAD_ALLOCATE, upload_started);
+#endif
 #endif
     err = Glr_LastError();
     if (err == GL_NO_ERROR) {
@@ -946,7 +967,10 @@ int Gl_Init(int framebuffers)
         return 0;
     }
 #elif defined(MUGEN_PS5)
-    if (!gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress)) {
+    uint64_t loader_started = MugenPs5_LoadTick();
+    int loaded = gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress);
+    MugenPs5_LoadRecord(PS5_LOAD_LOADER, loader_started);
+    if (!loaded) {
         Log_Printf("GL: PS5 Compatibility context loader failed.\n");
         return 0;
     }
@@ -1024,9 +1048,22 @@ int Gl_Init(int framebuffers)
         g_glIndexMode = 0;
         Log_Printf("GL: explicit Vita quad path, standard index sampling\n");
 #else
-        Gl_DetectOffsets();
+#ifdef MUGEN_PS5
+        uint64_t calibration_started = MugenPs5_LoadTick();
 #endif
-        if (!Gl_LoadShaders()) {
+        Gl_DetectOffsets();
+#ifdef MUGEN_PS5
+        MugenPs5_LoadRecord(PS5_LOAD_CALIBRATION, calibration_started);
+#endif
+#endif
+#ifdef MUGEN_PS5
+        uint64_t shaders_started = MugenPs5_LoadTick();
+#endif
+        int shaders_loaded = Gl_LoadShaders();
+#ifdef MUGEN_PS5
+        MugenPs5_LoadRecord(PS5_LOAD_SHADERS, shaders_started);
+#endif
+        if (!shaders_loaded) {
             MatchLog_Printf(3, "GL: Could not load shaders.\n");
             goto fail;
         }
@@ -1260,6 +1297,33 @@ static void Glr_UseProgram(unsigned int program)
     }
 }
 
+#ifdef MUGEN_PS5
+enum { PS5_STARTUP_SPRITE_VARIANTS = 3 };
+static unsigned char ps5_variant_attempted[2][GL_PROGRAM_COUNT];
+
+/* The six normal 2D programs are linked at startup. A perspective program
+ * is linked once on first use. During the pre-shader calibration, the old
+ * fixed-function fallback must still run with program 0. */
+static const GlProgram *Glr_Ps5SpriteProgram(int indexed, int variant)
+{
+    GlProgram *program = &(indexed ? g_glProgramsIndexed : g_glProgramsRgba)[variant];
+
+    if (!g_glInitialized || variant < PS5_STARTUP_SPRITE_VARIANTS || program->program != 0) {
+        return program;
+    }
+    if (!ps5_variant_attempted[indexed][variant]) {
+        const char *family = indexed ? "indexed" : "rgba";
+        ps5_variant_attempted[indexed][variant] = 1;
+        if (Glr_LoadShader(g_glShaderDefines[variant], program, family, 0, NULL)) {
+            Log_Printf("GL: linked deferred PS5 %s shader variant %d\n", family, variant);
+        } else {
+            Log_Printf("GL: unable to link deferred PS5 %s shader variant %d\n", family, variant);
+        }
+    }
+    return program->program != 0 ? program : NULL;
+}
+#endif
+
 /*
  * 0x0047ABD0: draws an RGBA sprite texture as the quad with corners
  * (x0, y0)..(x3, y3) (triangle strip order) through an "rgba" program for
@@ -1298,7 +1362,12 @@ void Gl_DrawQuadRgba(const PalFx *fx, GlTex *tex, float x0, float y0, float x1, 
          */
         return;
     }
+#ifdef MUGEN_PS5
+    prog = effect != NULL ? &effect->program : Glr_Ps5SpriteProgram(0, Glr_Variant(fx, &t, special));
+    if (prog == NULL) return;
+#else
     prog = effect != NULL ? &effect->program : &g_glProgramsRgba[Glr_Variant(fx, &t, special)];
+#endif
     Glr_UseProgram(prog->program);
     if (effect != NULL) Glr_EffectUniforms(effect, dp);
     g_glewActiveTexture(GLR_TEXTURE0);
@@ -1363,7 +1432,12 @@ void Gl_DrawQuadIndexed(const PalFx *fx, GlTex *tex, GlTex *pal, float x0, float
          * Gl_DrawQuadRgba. */
         return;
     }
+#ifdef MUGEN_PS5
+    prog = effect != NULL ? &effect->program : Glr_Ps5SpriteProgram(1, Glr_Variant(fx, &t, special));
+    if (prog == NULL) return;
+#else
     prog = effect != NULL ? &effect->program : &g_glProgramsIndexed[Glr_Variant(fx, &t, special)];
+#endif
     Glr_UseProgram(prog->program);
     if (effect != NULL) Glr_EffectUniforms(effect, dp);
     g_glewActiveTexture(GLR_TEXTURE0);
@@ -2178,7 +2252,13 @@ unsigned char *Gl_ReadPixels(int w, int h)
     if (tmp == NULL) { free(buf); return NULL; }
     if (g_glBoundFramebuffer == 0) glReadBuffer(GL_BACK);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
+#ifdef MUGEN_PS5
+    uint64_t readback_started = MugenPs5_LoadTick();
+#endif
     glReadPixels(0, y0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, buf);
+#ifdef MUGEN_PS5
+    MugenPs5_LoadRecord(PS5_LOAD_READBACK, readback_started);
+#endif
     /* Port fix: never publish unwritten pixels after a readback failure. */
     if (Glr_LastError() != GL_NO_ERROR) {
         free(tmp); free(buf); return NULL;
@@ -2750,6 +2830,9 @@ int Gl_LoadShaders(void)
     for (i = 0; i < GL_PROGRAM_COUNT; i++) {
         const char **defines = g_glShaderDefines[i];
         defines[0] = mode;
+#ifdef MUGEN_PS5
+        if (i >= PS5_STARTUP_SPRITE_VARIANTS) continue;
+#endif
 #ifdef MUGEN_VITA_GL
         Log_Printf("GL: loading Vita shader variant %i/%i\n", i + 1, GL_PROGRAM_COUNT);
         VitaDiag_Log("GAME VARIANT %i/%i\n",i+1,GL_PROGRAM_COUNT);
@@ -2762,6 +2845,10 @@ int Gl_LoadShaders(void)
     Gl_FreeShaders();
     memcpy(g_glProgramsIndexed, indexed, sizeof(indexed));
     memcpy(g_glProgramsRgba, rgba, sizeof(rgba));
+#ifdef MUGEN_PS5
+    Log_Printf("GL: linked %d PS5 2D programs at startup; perspective variants link on demand\n",
+               2 * PS5_STARTUP_SPRITE_VARIANTS);
+#endif
 #ifndef MUGEN_VITA_GL
     const char *atlas_defs[] = {mode, "PERSPECTIVE_NONE", NULL};
     Glr_LoadShader(atlas_defs, &atlas_indexed, "indexed", 1, NULL);
@@ -2801,6 +2888,9 @@ int Gl_FreeShaders(void)
 {
     int i;
     GlBatch_Flush();
+#ifdef MUGEN_PS5
+    memset(ps5_variant_attempted, 0, sizeof(ps5_variant_attempted));
+#endif
 #ifndef MUGEN_VITA_GL
     Glr_FreeProgram(&atlas_indexed);
     Glr_FreeProgram(&atlas_rgba);

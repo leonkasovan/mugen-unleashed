@@ -399,6 +399,63 @@ void GlDetect_DrawSprite(SpriteSet *set, const DrawParams *dp, unsigned int prog
     GlDetect_DrawQuad(prog, tex, pal_tex, 0.0f, 0.0f, (float)w, (float)h);
 }
 
+#ifdef MUGEN_PS5
+/* Two adjacent texels repeat each index so the sample stays inside its
+ * stripe. Every row is identical, so readback's Y orientation is irrelevant.
+ * Use the same sprite/palette path and shader as the individual probes. */
+static int GlDetect_TestIndexStrip(unsigned int program, unsigned char *colors)
+{
+    enum { width = 512, height = 16 };
+    Palette palette;
+    DrawParams params;
+    unsigned char *pixels;
+    unsigned int *screen;
+    SpriteSet *set;
+
+    if (g_targetWidth < width || g_targetHeight < height ||
+        (g_renderMode != RENDER_MODE_GL && g_renderMode != RENDER_MODE_GL_ALT)) {
+        return 0;
+    }
+    if (!Pal_Init(&palette, 256, colors, PAL_COPY)) {
+        return 0;
+    }
+    pixels = malloc(width * height);
+    if (pixels == NULL) {
+        Pal_Free(&palette);
+        return 0;
+    }
+    for (int x = 0; x < width; ++x) {
+        pixels[x] = (unsigned char)(x / 2);
+    }
+    for (int y = 1; y < height; ++y) {
+        memcpy(pixels + y * width, pixels, width);
+    }
+
+    GlDetect_Clear();
+    set = GlDetect_MakeSprite(pixels, width * height, width, height, 8, &palette);
+    Pal_Free(&palette);
+    if (set == NULL) {
+        return 0;
+    }
+    GlDetect_DrawParams(&params, 0.0f, 0.0f, 0);
+    GlDetect_DrawSprite(set, &params, program);
+    screen = (unsigned int *)Gl_ReadPixels(width, height);
+    SpriteSet_Free(set);
+    if (screen == NULL) {
+        return 0;
+    }
+    int passed = 1;
+    for (unsigned int index = 0; index < 256; ++index) {
+        if (screen[(height / 2) * width + index * 2 + 1] != (0xFF000000u | index * 0x010101u)) {
+            passed = 0;
+            break;
+        }
+    }
+    free(screen);
+    return passed;
+}
+#endif
+
 /*
  * 0x0048E7C0: draws a 16x16 sprite of each index (255 to 0) with a grey
  * palette through the program of frag_src and checks its centre pixel.
@@ -450,6 +507,16 @@ int GlDetect_TestIndexShader(const char *frag_src)
         colors[i * 4] = (unsigned char)i;
         colors[i * 4 + 3] = 0xFF;
     }
+#ifdef MUGEN_PS5
+    if (GlDetect_TestIndexStrip(prog, colors)) {
+        Log_Printf("GL: PS5 palette calibration checked 256 indices in one readback\n");
+        g_glewDeleteProgram(prog);
+        g_glewDeleteShader(fs);
+        g_glewDeleteShader(vs);
+        return 1;
+    }
+    Log_Printf("GL: PS5 palette strip requires the individual index probes\n");
+#endif
     for (v = 0xFF; v >= 0; v--) {
         unsigned char *pixels;
         unsigned int *screen;

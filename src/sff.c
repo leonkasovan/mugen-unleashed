@@ -12,6 +12,9 @@
  * decoded there too.
  */
 #include "mugen.h"
+#ifdef MUGEN_PS5
+#include "load_profile.h"
+#endif
 #include "sffatlas.h"
 #ifdef MUGEN_GLES
 #include "gles_render.h"
@@ -186,6 +189,9 @@ void *Pcx_DecodeSized(Palette *pal, int *w_out, Stream *s, int *h_out,
     unsigned int xmin, ymin, xmax, ymax;
     size_t left, size;
     int w, h, planes, bpl, y, i;
+#ifdef MUGEN_PS5
+    uint64_t decode_started = 0;
+#endif
     *w_out = *h_out = *bpp_out = 0; *size_out = 0;
     if (start < 0 || end < start || length > (size_t)(end - start) || length < sizeof(hdr)) goto fail;
     if (Stream_Read(hdr, 1, sizeof(hdr), s) != sizeof(hdr) ||
@@ -204,6 +210,9 @@ void *Pcx_DecodeSized(Palette *pal, int *w_out, Stream *s, int *h_out,
     if (((uint64_t)bpl * planes * h + 62) / 63 * 2 > left + 1) goto fail;
     pixels = calloc(1, size);
     if (pixels == NULL) { g_outOfMemory = 1; goto fail; }
+#ifdef MUGEN_PS5
+    decode_started = MugenPs5_LoadTick();
+#endif
     for (y = 0; y < h; ++y) {
         int x = 0, line = bpl * planes;
         while (x < line) {
@@ -222,6 +231,10 @@ void *Pcx_DecodeSized(Palette *pal, int *w_out, Stream *s, int *h_out,
             }
         }
     }
+#ifdef MUGEN_PS5
+    MugenPs5_LoadRecord(PS5_LOAD_DECODE, decode_started);
+    decode_started = 0;
+#endif
     if (planes == 1 && pal != NULL) {
         int c;
         for (i = 0; i < 16; ++i) {
@@ -250,6 +263,9 @@ void *Pcx_DecodeSized(Palette *pal, int *w_out, Stream *s, int *h_out,
     Stream_Seek(s, start, SEEK_SET);
     return pixels;
 fail:
+#ifdef MUGEN_PS5
+    MugenPs5_LoadRecord(PS5_LOAD_DECODE, decode_started);
+#endif
     free(pixels);
     if (start >= 0) Stream_Seek(s, start, SEEK_SET);
     return NULL;

@@ -88,6 +88,9 @@ int Sound_Init(int buffer_log2, int channels, int bits, int mix_channels, int sa
     if (Mix_OpenAudio((int)g_sndFormat.rate, AUDIO_S16LSB, g_sndFormat.channels, g_sndChunkSize) < 0) {
         g_libraryError = LIBERR_SOUND;
         MatchLog_Printf(3, "Couldn't open audio: %s\n", SDL_GetError());
+#ifdef MUGEN_PS5
+        Log_Printf("PS5 mixer open failed: %s\n", Mix_GetError());
+#endif
         return 0;
     }
     if (!Sound_QueryMixerSpec(&freq, &format, &out_channels, &chunk_size)) {
@@ -109,6 +112,10 @@ int Sound_Init(int buffer_log2, int channels, int bits, int mix_channels, int sa
     }
     MatchLog_Printf(7, "Opened mixer with parameters (%g, %d, %d, %d)...\n", g_sndFormat.rate, out_bits,
                     out_channels, chunk_size);
+#ifdef MUGEN_PS5
+    Log_Printf("PS5 mixer opened: driver=%s rate=%d channels=%d samples=%d\n",
+               SDL_GetCurrentAudioDriver(), freq, out_channels, chunk_size);
+#endif
     g_sndMixChannels = Mix_AllocateChannels(mix_channels);
     g_sndUnused346C = 0x7F;
     g_sndUnusedVolume = 0x7F;

@@ -21,6 +21,9 @@ static int g_cfgGamepadKeys[2][KEY_COUNT];
 static int g_cfgGamepadPresent[2];
 static int g_cfgGamepadMissing;
 static void Config_LoadGamepadGroups(Ini *ini);
+#ifdef MUGEN_PS5
+void Pads_LoadPs5Bindings(Ini *ini);
+#endif
 static void Config_WriteMissingGamepadGroups(void);
 /* Local semantic codes, independent of the runtime player's slot offset. */
 static const struct {
@@ -267,6 +270,10 @@ int Config_Load(void)
         Error_Printf("Can't open config file %s.\n", CONFIG_PATH);
         return 0;
     }
+
+#ifdef MUGEN_PS5
+    Pads_LoadPs5Bindings(ini);
+#endif
 
     /* [Rules] */
     if (Ini_SelectGroup(ini, "Rules") == -1) {

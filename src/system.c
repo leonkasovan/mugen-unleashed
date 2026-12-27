@@ -29,6 +29,9 @@
 
 #include "mugen.h"
 #ifdef MUGEN_PS5
+#include "load_profile.h"
+#endif
+#ifdef MUGEN_PS5
 #include "storage.h"
 #endif
 #include "configembed.h"
@@ -168,6 +171,9 @@ void System_Init(void)
     if (SDL_Init(SDL_INIT_TIMER | SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) < 0) {
         Log_Printf("PS5 SDL initialization failed: %s\n", SDL_GetError());
         exit(EXIT_FAILURE);
+    }
+    if (!args->nosound && SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) {
+        Log_Printf("PS5 SDL audio initialization failed: %s\n", SDL_GetError());
     }
 #else
     if (SDL_Init(0xFFFF) < 0) Log_Printf("SDL startup initialization failed: %s\n", SDL_GetError());
@@ -313,6 +319,9 @@ void System_Init(void)
         }
     }
 
+#ifdef MUGEN_PS5
+    int gl_profile = MugenPs5_LoadBegin("opengl-startup", NULL);
+#endif
     Log_Printf("Initializing graphics...");
     g = g_game;
     Log_Printf("gameCoord %ix%i...", (int)g->game_coord[0], (int)g->game_coord[1]);
@@ -484,6 +493,9 @@ void System_Init(void)
             Error_Exit();
         }
     }
+#ifdef MUGEN_PS5
+    MugenPs5_LoadEnd(gl_profile, g_renderMode == RENDER_OPENGL || g_renderMode == RENDER_OPENGL_SCREEN);
+#endif
     if (g_bgmInitialized && (g_game->video_flags & VIDEO_FULLSCREEN)) {
         g_bgmBackgroundMode = 0;
     }
@@ -553,7 +565,14 @@ void System_Init(void)
         strcpy(g->motif_dir, "data/");
         Path_Split(args->motif, g->motif_dir + 5, g->motif_file);
     }
-    if (!System_LoadMotif()) {
+#ifdef MUGEN_PS5
+    MugenPs5_BeginAssetIo("system assets");
+#endif
+    int motif_loaded = System_LoadMotif();
+#ifdef MUGEN_PS5
+    MugenPs5_EndAssetIo();
+#endif
+    if (!motif_loaded) {
         Error_Printf("Error loading system data: %s%s\n", g_game->motif_dir, g_game->motif_file);
         Error_Exit();
     }
